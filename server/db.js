@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS communications (
 
 CREATE TABLE IF NOT EXISTS compliance_docs (
   id TEXT PRIMARY KEY,
-  related_type TEXT NOT NULL,
+  related_type TEXT,
   related_id TEXT,
   doc_type TEXT NOT NULL DEFAULT 'COA',
   title TEXT,
@@ -236,5 +236,31 @@ CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_contact ON tasks(contact_id);
 CREATE INDEX IF NOT EXISTS idx_comms_contact ON communications(contact_id);
 `);
+
+// One-off migration: earlier versions created compliance_docs.related_type as NOT NULL,
+// but a document isn't always tied to a specific record (e.g. a general business
+// license). SQLite can't drop a NOT NULL constraint in place, so rebuild the table.
+const relatedTypeCol = db.prepare(`PRAGMA table_info(compliance_docs)`).all().find((c) => c.name === 'related_type');
+if (relatedTypeCol && relatedTypeCol.notnull) {
+  db.exec(`
+    ALTER TABLE compliance_docs RENAME TO compliance_docs_old;
+    CREATE TABLE compliance_docs (
+      id TEXT PRIMARY KEY,
+      related_type TEXT,
+      related_id TEXT,
+      doc_type TEXT NOT NULL DEFAULT 'COA',
+      title TEXT,
+      file_url TEXT,
+      issued_date TEXT,
+      expiration_date TEXT,
+      status TEXT NOT NULL DEFAULT 'valid',
+      notes TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO compliance_docs SELECT * FROM compliance_docs_old;
+    DROP TABLE compliance_docs_old;
+  `);
+}
 
 module.exports = db;

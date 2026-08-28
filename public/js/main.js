@@ -56,6 +56,7 @@ function highlightActiveNav() {
 async function router() {
   const main = document.getElementById('main');
   const hash = location.hash || '#/';
+  UI.closeModal(); // don't leave a stale modal floating over whatever page we're navigating to
   highlightActiveNav();
   try {
     if (hash === '#/' || hash === '') {
