@@ -1,0 +1,17 @@
+{
+  "name": "peptide-crm",
+  "version": "1.0.0",
+  "description": "CRM for running a peptide business — contacts, pipeline, product & batch inventory, orders, purchase orders, invoices, compliance docs, tasks and communications.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "seed": "node server/seed.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "better-sqlite3": "^13.0.3",
+    "cors": "^2.8.6",
+    "dayjs": "^1.11.23",
+    "express": "^5.2.1"
+  }
+}
