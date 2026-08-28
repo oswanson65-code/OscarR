@@ -215,9 +215,21 @@ CREATE TABLE IF NOT EXISTS compliance_docs (
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  email TEXT,
+  email TEXT UNIQUE,
   role TEXT DEFAULT 'sales',
+  password_hash TEXT,
+  must_change_password INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  failed_login_count INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
+  last_login_at TEXT,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  sid TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS activity_log (
@@ -261,6 +273,24 @@ if (relatedTypeCol && relatedTypeCol.notnull) {
     INSERT INTO compliance_docs SELECT * FROM compliance_docs_old;
     DROP TABLE compliance_docs_old;
   `);
+}
+
+// One-off migration: add the auth columns to users for databases created before
+// login existed. ALTER TABLE ADD COLUMN is safe here since every new column
+// either allows NULL or has a constant default.
+const userCols = new Set(db.prepare(`PRAGMA table_info(users)`).all().map((c) => c.name));
+const userAuthCols = [
+  ['password_hash', 'TEXT'],
+  ['must_change_password', "INTEGER NOT NULL DEFAULT 0"],
+  ['active', "INTEGER NOT NULL DEFAULT 1"],
+  ['failed_login_count', "INTEGER NOT NULL DEFAULT 0"],
+  ['locked_until', 'TEXT'],
+  ['last_login_at', 'TEXT'],
+];
+for (const [name, def] of userAuthCols) {
+  if (!userCols.has(name)) {
+    db.exec(`ALTER TABLE users ADD COLUMN ${name} ${def}`);
+  }
 }
 
 module.exports = db;

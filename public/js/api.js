@@ -5,13 +5,23 @@ const Api = (() => {
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
+    if (res.status === 401 && !url.startsWith('/api/auth/')) {
+      // Session expired or was never established — bounce to login rather than
+      // letting every page on screen fail with a confusing error.
+      location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.search + location.hash);
+      return new Promise(() => {}); // never resolves; navigation is already underway
+    }
     if (!res.ok) {
-      let msg = `${method} ${url} failed (${res.status})`;
-      try {
-        const data = await res.json();
-        if (data && data.error) msg = data.error;
-      } catch (e) {}
-      throw new Error(msg);
+      let data = null;
+      try { data = await res.json(); } catch (e) {}
+      if (res.status === 403 && data && data.error === 'password_change_required' && !url.startsWith('/api/auth/')) {
+        // The server enforces this regardless of what the UI does — surface the
+        // same forced modal here too, in case it isn't already open (e.g. this
+        // tab's modal was lost to a navigation and a stale page tried a write).
+        if (typeof openChangePasswordModal === 'function') openChangePasswordModal({ forced: true });
+        return new Promise(() => {});
+      }
+      throw new Error((data && data.error) || `${method} ${url} failed (${res.status})`);
     }
     if (res.status === 204) return null;
     return res.json();
@@ -40,5 +50,11 @@ const Api = (() => {
     complianceDocs: make('/api/compliance-docs'),
     users: make('/api/users'),
     dashboard: () => request('GET', '/api/dashboard'),
+    auth: {
+      me: () => request('GET', '/api/auth/me'),
+      login: (email, password) => request('POST', '/api/auth/login', { email, password }),
+      logout: () => request('POST', '/api/auth/logout'),
+      changePassword: (currentPassword, newPassword) => request('POST', '/api/auth/change-password', { currentPassword, newPassword }),
+    },
   };
 })();

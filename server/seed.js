@@ -1,8 +1,10 @@
 // Populates the CRM with realistic demo data so the UI isn't empty on first run.
-// Run with: npm run seed  (safe to re-run — it clears existing rows first)
+// Run with: npm run seed  (safe to re-run — it clears existing rows first, including
+// login accounts — the printed password below is your way back in afterwards).
 const dayjs = require('dayjs');
 const db = require('./db');
 const { newId, nowISO } = require('./helpers');
+const { hashPassword } = require('./auth');
 
 const tables = [
   'activity_log', 'communications', 'compliance_docs', 'payments', 'invoices',
@@ -25,10 +27,12 @@ function insert(table, cols, rows) {
   return ids;
 }
 
-// --- users ---
-const [admin, salesRep] = insert('users', ['id', 'name', 'email', 'role', 'created_at'], [
-  ['Oscar Swanson', 'oswanson65@gmail.com', 'admin', ts],
-  ['Jamie Reyes', 'jamie@peptideco.example', 'sales', ts],
+// --- users (both get a login so the seeded demo is usable end to end) ---
+const DEMO_PASSWORD = process.env.SEED_PASSWORD || 'ChangeMe123!';
+const demoPasswordHash = hashPassword(DEMO_PASSWORD);
+const [admin, salesRep] = insert('users', ['id', 'name', 'email', 'role', 'password_hash', 'must_change_password', 'active', 'created_at'], [
+  ['Oscar Swanson', 'oswanson65@gmail.com', 'admin', demoPasswordHash, 1, 1, ts],
+  ['Jamie Reyes', 'jamie@peptideco.example', 'sales', demoPasswordHash, 1, 1, ts],
 ]);
 
 // --- suppliers ---
@@ -217,3 +221,6 @@ console.log(`  purchase_orders: ${db.prepare('SELECT COUNT(*) c FROM purchase_or
 console.log(`  tasks: ${db.prepare('SELECT COUNT(*) c FROM tasks').get().c}`);
 console.log(`  communications: ${db.prepare('SELECT COUNT(*) c FROM communications').get().c}`);
 console.log(`  compliance_docs: ${db.prepare('SELECT COUNT(*) c FROM compliance_docs').get().c}`);
+console.log('\nDemo logins (password change required on first login):');
+console.log(`  oswanson65@gmail.com / ${DEMO_PASSWORD}  (admin)`);
+console.log(`  jamie@peptideco.example / ${DEMO_PASSWORD}  (sales)`);

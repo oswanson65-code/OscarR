@@ -1,12 +1,86 @@
+require('dotenv').config();
 const path = require('path');
 const express = require('express');
-const cors = require('cors');
+const helmet = require('helmet');
+const session = require('express-session');
+const rateLimit = require('express-rate-limit');
 
-require('./db'); // ensures schema is created before routes attach
+require('./db'); // ensures schema (and migrations) run before anything else touches it
+const { bootstrapAdmin } = require('./bootstrap');
+const { requireAuth, blockIfPasswordChangeRequired } = require('./auth');
+const SqliteSessionStore = require('./sessionStore');
+
+bootstrapAdmin();
 
 const app = express();
-app.use(cors());
-app.use(express.json());
+const isProduction = process.env.NODE_ENV === 'production';
+
+// Frontend and API are served from this same Express app on one origin, so there's
+// no cross-origin traffic to allow — no CORS middleware means no accidental wildcard.
+if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
+
+app.disable('x-powered-by');
+app.use(
+  helmet({
+    // Every script lives in a same-origin .js file (no inline <script> or eval
+    // anywhere in the app), so script-src can be locked to 'self'. Inline `style="…"`
+    // attributes are used throughout the UI, so style-src needs 'unsafe-inline'.
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'self'"],
+      },
+    },
+  })
+);
+
+app.use(express.json({ limit: '1mb' }));
+
+app.use(
+  session({
+    name: 'crm.sid',
+    secret: process.env.SESSION_SECRET || (() => {
+      if (isProduction) throw new Error('SESSION_SECRET must be set in production. See .env.example.');
+      console.warn('\n[warning] SESSION_SECRET is not set — using an insecure development default. Set it in .env before deploying.\n');
+      return 'dev-only-insecure-secret-change-me';
+    })(),
+    store: new SqliteSessionStore(),
+    resave: false,
+    saveUninitialized: false,
+    rolling: true,
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isProduction, // requires HTTPS in front of the app in production
+      maxAge: 8 * 60 * 60 * 1000, // 8 hours, refreshed on activity
+    },
+  })
+);
+
+// A generous ceiling on the whole API, independent of the tighter login-specific
+// limiter in routes/auth.js — mainly a backstop against a runaway client or script.
+app.use(
+  '/api',
+  rateLimit({
+    windowMs: 60 * 1000,
+    limit: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+  })
+);
+
+app.use('/api/auth', require('./routes/auth'));
+
+// Everything else under /api requires a signed-in session with a password that
+// isn't a pending temp/reset one — /api/auth/change-password (mounted above) is
+// how that gets cleared, and stays reachable since it's outside this chain.
+app.use('/api', requireAuth);
+app.use('/api', blockIfPasswordChangeRequired);
 
 app.use('/api/contacts', require('./routes/contacts'));
 app.use('/api/deals', require('./routes/deals'));
@@ -26,8 +100,19 @@ app.use('/api/dashboard', require('./routes/dashboard'));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // SPA fallback: any non-API GET serves the app shell so client-side routing works.
+// The shell itself is static HTML with no data in it — every page then calls the
+// authenticated API above, which is what actually gates access to real data.
 app.use((req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+
+// Centralized error handler: never let a stack trace or raw driver error reach the
+// client (Express's default error page does exactly that outside production).
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error(err);
+  if (res.headersSent) return;
+  res.status(err.status || 500).json({ error: 'Something went wrong processing that request.' });
 });
 
 const PORT = process.env.PORT || 3000;

@@ -302,22 +302,6 @@ const Config = {
       { label: 'Status', render: (r) => UI.badge(r.status) },
     ],
   },
-
-  users: {
-    title: 'Team', subtitle: 'People on your team who own contacts, tasks and orders.',
-    api: () => Api.users, addLabel: '+ Add team member', entityLabel: 'team member',
-    searchKeys: ['name', 'email', 'role'],
-    fields: [
-      { key: 'name', label: 'Name', required: true },
-      { key: 'email', label: 'Email', type: 'email' },
-      { key: 'role', label: 'Role', type: 'select', options: [
-        { value: 'admin', label: 'Admin' }, { value: 'sales', label: 'Sales' }, { value: 'fulfillment', label: 'Fulfillment' },
-      ], default: 'sales' },
-    ],
-    columns: [
-      { label: 'Name', render: (r) => `<strong>${UI.escapeHtml(r.name)}</strong>` },
-      { label: 'Email', render: (r) => UI.escapeHtml(r.email || '—') },
-      { label: 'Role', render: (r) => UI.badge(r.role) },
-    ],
-  },
 };
+// Team/accounts (users) has login, roles and password-reset concerns the generic
+// CRUD page doesn't model, so it gets its own page — see pages/team.js.

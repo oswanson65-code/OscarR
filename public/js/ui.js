@@ -72,9 +72,11 @@ const UI = (() => {
     if (overlay) overlay.remove();
   }
 
-  function openModal({ title, bodyEl, onSubmit, submitLabel = 'Save', wide = false }) {
+  function openModal({ title, bodyEl, onSubmit, submitLabel = 'Save', wide = false, dismissable = true }) {
     closeModal();
-    const overlay = h('div', { id: 'modal-overlay', class: 'modal-overlay', onclick: (e) => { if (e.target.id === 'modal-overlay') closeModal(); } });
+    const overlayAttrs = { id: 'modal-overlay', class: 'modal-overlay' };
+    if (dismissable) overlayAttrs.onclick = (e) => { if (e.target.id === 'modal-overlay') closeModal(); };
+    const overlay = h('div', overlayAttrs);
     const modal = h('div', { class: 'modal', style: wide ? 'max-width: 820px' : '' });
     const form = h('form', {
       onsubmit: async (e) => {
@@ -86,13 +88,13 @@ const UI = (() => {
         }
       },
     });
-    modal.appendChild(h('span', { class: 'close-x', onclick: closeModal }, '✕'));
+    if (dismissable) modal.appendChild(h('span', { class: 'close-x', onclick: closeModal }, '✕'));
     modal.appendChild(h('h2', {}, title));
     form.appendChild(bodyEl);
-    const actions = h('div', { class: 'modal-actions' }, [
-      h('button', { type: 'button', class: 'ghost', onclick: closeModal }, 'Cancel'),
-      h('button', { type: 'submit', class: 'primary' }, submitLabel),
-    ]);
+    const actionButtons = dismissable
+      ? [h('button', { type: 'button', class: 'ghost', onclick: closeModal }, 'Cancel'), h('button', { type: 'submit', class: 'primary' }, submitLabel)]
+      : [h('button', { type: 'submit', class: 'primary' }, submitLabel)];
+    const actions = h('div', { class: 'modal-actions' }, actionButtons);
     form.appendChild(actions);
     modal.appendChild(form);
     overlay.appendChild(modal);

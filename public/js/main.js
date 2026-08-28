@@ -43,6 +43,51 @@ function buildSidebar() {
     }
     sidebar.appendChild(g);
   }
+
+  const user = window.CurrentUser;
+  if (user) {
+    const footer = UI.h('div', { class: 'nav-group', style: 'margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border)' });
+    footer.appendChild(UI.h('div', { style: 'padding: 4px 10px; font-size: 13px' }, [
+      UI.h('div', { style: 'font-weight: 600' }, user.name),
+      UI.h('div', { class: 'muted' }, `${user.email} · ${user.role}`),
+    ]));
+    footer.appendChild(UI.h('a', { href: '#', class: 'nav-link', onclick: (e) => { e.preventDefault(); openChangePasswordModal(); } }, [
+      UI.h('span', { class: 'icon' }, '🔑'), UI.h('span', {}, 'Change password'),
+    ]));
+    footer.appendChild(UI.h('a', { href: '#', class: 'nav-link', onclick: async (e) => {
+      e.preventDefault();
+      await Api.auth.logout().catch(() => {});
+      location.href = '/login.html';
+    } }, [UI.h('span', { class: 'icon' }, '🚪'), UI.h('span', {}, 'Sign out')]));
+    sidebar.appendChild(footer);
+  }
+}
+
+function openChangePasswordModal({ forced = false } = {}) {
+  const fields = [
+    { key: 'currentPassword', label: 'Current password', type: 'password', required: true },
+    { key: 'newPassword', label: 'New password (min 10 characters)', type: 'password', required: true },
+  ];
+  const body = UI.renderFormFields(fields, {});
+  if (forced) body.prepend(UI.h('p', { class: 'muted', style: 'margin-top:0' }, 'You need to set a new password before continuing.'));
+  UI.openModal({
+    title: forced ? 'Set a new password' : 'Change password',
+    bodyEl: body,
+    submitLabel: 'Update password',
+    dismissable: !forced,
+    onSubmit: async (formData) => {
+      const { currentPassword, newPassword } = UI.formToObject(fields, formData);
+      await Api.auth.changePassword(currentPassword, newPassword);
+      if (window.CurrentUser) window.CurrentUser.must_change_password = 0;
+      UI.closeModal();
+      UI.toast('Password updated');
+      // Whatever page triggered this (directly, or via the forced gate below) may
+      // have a request permanently stuck pending — a 403 password_change_required
+      // deliberately never resolves its caller (see api.js) so it can't run its
+      // error path instead of this modal. Re-render fresh now that it's cleared.
+      await router();
+    },
+  });
 }
 
 function highlightActiveNav() {
@@ -88,7 +133,7 @@ async function router() {
     } else if (hash === '#/compliance-docs') {
       await renderGenericPage(main, Config.complianceDocs);
     } else if (hash === '#/users') {
-      await renderGenericPage(main, Config.users);
+      await renderTeam(main);
     } else {
       main.innerHTML = '<div class="empty-state">Page not found.</div>';
     }
@@ -96,10 +141,26 @@ async function router() {
     console.error(err);
     main.innerHTML = `<div class="empty-state">Something went wrong loading this page.<br><span class="muted">${UI.escapeHtml(err.message || String(err))}</span></div>`;
   }
+  // Re-arm the forced password-change gate if navigation closed it — the server
+  // rejects every other API call until it's cleared, so leaving it dismissed
+  // would just mean every page bounces back into it anyway.
+  if (window.CurrentUser && window.CurrentUser.must_change_password) {
+    openChangePasswordModal({ forced: true });
+  }
 }
 
 window.addEventListener('hashchange', router);
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const { user } = await Api.auth.me();
+    window.CurrentUser = user;
+  } catch (e) {
+    location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.hash);
+    return;
+  }
   buildSidebar();
-  router();
+  await router();
+  if (window.CurrentUser.must_change_password) {
+    openChangePasswordModal({ forced: true });
+  }
 });
