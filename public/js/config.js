@@ -106,6 +106,8 @@ const Config = {
       { key: 'active', label: 'Active / sellable', type: 'checkbox', default: true },
       { key: 'coa_url', label: 'Default COA link' },
       { key: 'description', label: 'Description', type: 'textarea' },
+      { key: 'storefront_visible', label: 'Show in public storefront', type: 'checkbox', default: false },
+      { key: 'slug', label: 'Storefront URL slug (auto-generated from name if left blank)' },
     ],
     columns: [
       { label: 'Product', render: (r) => `<strong>${UI.escapeHtml(r.name)}</strong><div class="muted">${UI.escapeHtml(r.sku || '')}</div>` },
@@ -115,6 +117,7 @@ const Config = {
       { label: 'Cost', render: (r) => UI.fmtMoney(r.cost_price) },
       { label: 'RUO', render: (r) => (r.ruo_only ? UI.badge('valid') : '—') },
       { label: 'Status', render: (r) => (r.active ? UI.badge('active') : UI.badge('inactive')) },
+      { label: 'Storefront', render: (r) => (r.storefront_visible ? UI.badge('active') : '—') },
     ],
   },
 

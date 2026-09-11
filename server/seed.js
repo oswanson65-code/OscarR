@@ -45,19 +45,22 @@ const [supA, supB, supC] = insert('suppliers', [
 ]);
 
 // --- products ---
+// Last two columns: storefront_visible, slug. Only a curated subset is opted into
+// the public store — GLP-1 stays wholesale-only in this demo, matching how a real
+// business might keep its highest-margin/most-regulated lines off the public site.
 const productRows = [
-  ['BPC-157', 'BPC-157', 'Healing & Recovery', 'lyophilized powder', 5, 'vial', 45.0, 18.0, 1, 25, '5mg lyophilized vial, research use only.', 'https://example.com/coa/bpc157-lot.pdf', 1],
-  ['TB-500', 'TB-500', 'Healing & Recovery', 'lyophilized powder', 5, 'vial', 55.0, 22.0, 1, 20, 'Thymosin Beta-4 fragment, 5mg vial.', 'https://example.com/coa/tb500-lot.pdf', 1],
-  ['Semaglutide-5', 'Semaglutide', 'GLP-1', 'lyophilized powder', 5, 'vial', 95.0, 40.0, 1, 15, '5mg vial.', 'https://example.com/coa/sema5-lot.pdf', 1],
-  ['Tirzepatide-10', 'Tirzepatide', 'GLP-1', 'lyophilized powder', 10, 'vial', 140.0, 62.0, 1, 15, '10mg vial.', 'https://example.com/coa/tirz10-lot.pdf', 1],
-  ['Ipamorelin-5', 'Ipamorelin', 'Growth Hormone Secretagogue', 'lyophilized powder', 5, 'vial', 35.0, 14.0, 1, 30, '5mg vial.', 'https://example.com/coa/ipa5-lot.pdf', 1],
-  ['CJC-1295-NoDAC', 'CJC-1295 (no DAC)', 'Growth Hormone Secretagogue', 'lyophilized powder', 2, 'vial', 38.0, 15.0, 1, 30, '2mg vial.', 'https://example.com/coa/cjc-lot.pdf', 1],
-  ['PT-141', 'PT-141', 'Other', 'lyophilized powder', 10, 'vial', 40.0, 16.0, 1, 20, '10mg vial.', 'https://example.com/coa/pt141-lot.pdf', 1],
-  ['NAD+-500', 'NAD+', 'Cognitive & Longevity', 'lyophilized powder', 500, 'vial', 65.0, 28.0, 1, 12, '500mg vial.', 'https://example.com/coa/nad-lot.pdf', 1],
-  ['Bacteriostatic-Water-30', 'Bacteriostatic Water', 'Ancillary', 'liquid', 0, 'bottle', 8.0, 2.5, 0, 40, '30ml bacteriostatic water for reconstitution.', '', 1],
+  ['BPC-157', 'BPC-157', 'Healing & Recovery', 'lyophilized powder', 5, 'vial', 45.0, 18.0, 1, 25, '5mg lyophilized vial, research use only.', 'https://example.com/coa/bpc157-lot.pdf', 1, 1, 'bpc-157'],
+  ['TB-500', 'TB-500', 'Healing & Recovery', 'lyophilized powder', 5, 'vial', 55.0, 22.0, 1, 20, 'Thymosin Beta-4 fragment, 5mg vial.', 'https://example.com/coa/tb500-lot.pdf', 1, 1, 'tb-500'],
+  ['Semaglutide-5', 'Semaglutide', 'GLP-1', 'lyophilized powder', 5, 'vial', 95.0, 40.0, 1, 15, '5mg vial.', 'https://example.com/coa/sema5-lot.pdf', 1, 0, null],
+  ['Tirzepatide-10', 'Tirzepatide', 'GLP-1', 'lyophilized powder', 10, 'vial', 140.0, 62.0, 1, 15, '10mg vial.', 'https://example.com/coa/tirz10-lot.pdf', 1, 0, null],
+  ['Ipamorelin-5', 'Ipamorelin', 'Growth Hormone Secretagogue', 'lyophilized powder', 5, 'vial', 35.0, 14.0, 1, 30, '5mg vial.', 'https://example.com/coa/ipa5-lot.pdf', 1, 1, 'ipamorelin'],
+  ['CJC-1295-NoDAC', 'CJC-1295 (no DAC)', 'Growth Hormone Secretagogue', 'lyophilized powder', 2, 'vial', 38.0, 15.0, 1, 30, '2mg vial.', 'https://example.com/coa/cjc-lot.pdf', 1, 1, 'cjc-1295'],
+  ['PT-141', 'PT-141', 'Other', 'lyophilized powder', 10, 'vial', 40.0, 16.0, 1, 20, '10mg vial.', 'https://example.com/coa/pt141-lot.pdf', 1, 0, null],
+  ['NAD+-500', 'NAD+', 'Cognitive & Longevity', 'lyophilized powder', 500, 'vial', 65.0, 28.0, 1, 12, '500mg vial.', 'https://example.com/coa/nad-lot.pdf', 1, 1, 'nad-plus'],
+  ['Bacteriostatic-Water-30', 'Bacteriostatic Water', 'Ancillary', 'liquid', 0, 'bottle', 8.0, 2.5, 0, 40, '30ml bacteriostatic water for reconstitution.', '', 1, 0, null],
 ];
 const productIds = insert('products', [
-  'id', 'sku', 'name', 'category', 'form', 'dosage_mg', 'unit', 'unit_price', 'cost_price', 'ruo_only', 'reorder_threshold', 'description', 'coa_url', 'active', 'created_at', 'updated_at',
+  'id', 'sku', 'name', 'category', 'form', 'dosage_mg', 'unit', 'unit_price', 'cost_price', 'ruo_only', 'reorder_threshold', 'description', 'coa_url', 'active', 'storefront_visible', 'slug', 'created_at', 'updated_at',
 ], productRows.map((r) => [...r, ts, ts]));
 const [bpc, tb500, sema, tirz, ipa, cjc, pt141, nad, bacwater] = productIds;
 
@@ -207,6 +210,14 @@ insert('compliance_docs', ['id', 'related_type', 'related_id', 'doc_type', 'titl
   ['supplier', supA, 'license', 'Cascade Biolabs manufacturing license', 'https://example.com/legal/cascade-license.pdf', d(-200), d(165), 'valid', '', ts, ts],
 ]);
 
+// --- storefront settings ---
+// Turned on for the demo so the seeded catalog is immediately visible at
+// /store/index.html. A real deployment should review the disclaimer text and
+// payment provider configuration before doing this for real.
+const settingsService = require('./settingsService');
+settingsService.setSetting('storefront_enabled', '1');
+settingsService.setSetting('store_name', 'Peptide Co');
+
 console.log('Seed complete:');
 console.log(`  users: ${db.prepare('SELECT COUNT(*) c FROM users').get().c}`);
 console.log(`  contacts: ${db.prepare('SELECT COUNT(*) c FROM contacts').get().c}`);
@@ -224,3 +235,5 @@ console.log(`  compliance_docs: ${db.prepare('SELECT COUNT(*) c FROM compliance_
 console.log('\nDemo logins (password change required on first login):');
 console.log(`  oswanson65@gmail.com / ${DEMO_PASSWORD}  (admin)`);
 console.log(`  jamie@peptideco.example / ${DEMO_PASSWORD}  (sales)`);
+console.log('\nStorefront: enabled, with 5 products visible at /store/index.html');
+console.log('  Start the server with PAYMENT_PROVIDER=mock to test checkout without live PayRam credentials.');

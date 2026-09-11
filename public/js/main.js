@@ -18,6 +18,7 @@ const NAV = [
     { path: '#/orders', label: 'Sales Orders', icon: '🛒' },
     { path: '#/invoices', label: 'Invoices', icon: '📄' },
     { path: '#/payments', label: 'Payments', icon: '💵' },
+    { path: '#/storefront', label: 'Storefront', icon: '🏬' },
   ] },
   { group: 'Compliance & Team', items: [
     { path: '#/compliance-docs', label: 'Compliance Docs', icon: '🛡️' },
@@ -134,6 +135,8 @@ async function router() {
       await renderGenericPage(main, Config.complianceDocs);
     } else if (hash === '#/users') {
       await renderTeam(main);
+    } else if (hash === '#/storefront') {
+      await renderStorefrontSettings(main);
     } else {
       main.innerHTML = '<div class="empty-state">Page not found.</div>';
     }

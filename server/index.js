@@ -9,8 +9,20 @@ require('./db'); // ensures schema (and migrations) run before anything else tou
 const { bootstrapAdmin } = require('./bootstrap');
 const { requireAuth, blockIfPasswordChangeRequired } = require('./auth');
 const SqliteSessionStore = require('./sessionStore');
+const { getPaymentProvider } = require('./payments');
 
 bootstrapAdmin();
+
+// Surface a misconfigured payment provider at startup rather than on a customer's
+// first checkout. Not fatal — the internal CRM works fine with the storefront
+// unconfigured or turned off (see settings.storefront_enabled).
+try {
+  const provider = getPaymentProvider();
+  console.log(`Payment provider: ${provider.name}`);
+} catch (err) {
+  if (err.fatal) throw err; // e.g. PAYMENT_PROVIDER=mock in production — never run like this
+  console.warn(`\n[warning] ${err.message}\n`);
+}
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
@@ -37,6 +49,16 @@ app.use(
       },
     },
   })
+);
+
+// Mounted BEFORE the global JSON body parser: PayRam signs the exact raw bytes
+// of the webhook body, and express.json() would otherwise consume the stream
+// and hand the route a parsed object instead of the Buffer signature
+// verification needs. See routes/storefrontWebhooks.js.
+app.use(
+  '/api/storefront/webhooks',
+  express.raw({ type: 'application/json', limit: '256kb' }),
+  require('./routes/storefrontWebhooks')
 );
 
 app.use(express.json({ limit: '1mb' }));
@@ -76,6 +98,11 @@ app.use(
 
 app.use('/api/auth', require('./routes/auth'));
 
+// Public storefront routes (catalog, checkout, order status) — mounted before the
+// requireAuth gate below since customers never sign in. routes/storefront.js gates
+// itself on settings.storefront_enabled instead.
+app.use('/api/storefront', require('./routes/storefront'));
+
 // Everything else under /api requires a signed-in session with a password that
 // isn't a pending temp/reset one — /api/auth/change-password (mounted above) is
 // how that gets cleared, and stays reachable since it's outside this chain.
@@ -95,6 +122,7 @@ app.use('/api/tasks', require('./routes/tasks'));
 app.use('/api/communications', require('./routes/communications'));
 app.use('/api/compliance-docs', require('./routes/complianceDocs'));
 app.use('/api/users', require('./routes/users'));
+app.use('/api/settings', require('./routes/settings'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 
 app.use(express.static(path.join(__dirname, '..', 'public')));

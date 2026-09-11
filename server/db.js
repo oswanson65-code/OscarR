@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS products (
   description TEXT,
   coa_url TEXT,
   active INTEGER DEFAULT 1,
+  storefront_visible INTEGER NOT NULL DEFAULT 0,
+  slug TEXT UNIQUE,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -130,6 +132,10 @@ CREATE TABLE IF NOT EXISTS orders (
   shipping_cost REAL DEFAULT 0,
   total REAL DEFAULT 0,
   notes TEXT,
+  source TEXT NOT NULL DEFAULT 'manual',
+  payment_provider TEXT,
+  payment_reference TEXT,
+  access_token TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -241,12 +247,22 @@ CREATE TABLE IF NOT EXISTS activity_log (
   created_at TEXT NOT NULL
 );
 
+-- Simple key/value store for storefront-facing settings an admin can edit without
+-- a redeploy (store name, legal disclaimer text, on/off switch).
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT,
+  updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_deals_contact ON deals(contact_id);
 CREATE INDEX IF NOT EXISTS idx_batches_product ON inventory_batches(product_id);
 CREATE INDEX IF NOT EXISTS idx_orders_contact ON orders(contact_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_contact ON tasks(contact_id);
 CREATE INDEX IF NOT EXISTS idx_comms_contact ON communications(contact_id);
+CREATE INDEX IF NOT EXISTS idx_orders_payment_reference ON orders(payment_reference);
+CREATE INDEX IF NOT EXISTS idx_products_storefront ON products(storefront_visible, active);
 `);
 
 // One-off migration: earlier versions created compliance_docs.related_type as NOT NULL,
@@ -275,22 +291,39 @@ if (relatedTypeCol && relatedTypeCol.notnull) {
   `);
 }
 
-// One-off migration: add the auth columns to users for databases created before
-// login existed. ALTER TABLE ADD COLUMN is safe here since every new column
-// either allows NULL or has a constant default.
-const userCols = new Set(db.prepare(`PRAGMA table_info(users)`).all().map((c) => c.name));
-const userAuthCols = [
-  ['password_hash', 'TEXT'],
-  ['must_change_password', "INTEGER NOT NULL DEFAULT 0"],
-  ['active', "INTEGER NOT NULL DEFAULT 1"],
-  ['failed_login_count', "INTEGER NOT NULL DEFAULT 0"],
-  ['locked_until', 'TEXT'],
-  ['last_login_at', 'TEXT'],
-];
-for (const [name, def] of userAuthCols) {
-  if (!userCols.has(name)) {
-    db.exec(`ALTER TABLE users ADD COLUMN ${name} ${def}`);
+// Adds any column in `columns` ([name, ddl] pairs) that isn't already on `table`.
+// ALTER TABLE ADD COLUMN is safe for these because every column here either
+// allows NULL or has a constant default — SQLite can add those without rewriting
+// existing rows.
+function addColumnsIfMissing(table, columns) {
+  const existing = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  for (const [name, def] of columns) {
+    if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`);
   }
 }
+
+// One-off migration: add the auth columns to users for databases created before
+// login existed.
+addColumnsIfMissing('users', [
+  ['password_hash', 'TEXT'],
+  ['must_change_password', 'INTEGER NOT NULL DEFAULT 0'],
+  ['active', 'INTEGER NOT NULL DEFAULT 1'],
+  ['failed_login_count', 'INTEGER NOT NULL DEFAULT 0'],
+  ['locked_until', 'TEXT'],
+  ['last_login_at', 'TEXT'],
+]);
+
+// One-off migration: storefront support added after these tables already existed
+// in some databases — add the columns the storefront and PayRam integration need.
+addColumnsIfMissing('products', [
+  ['storefront_visible', 'INTEGER NOT NULL DEFAULT 0'],
+  ['slug', 'TEXT'],
+]);
+addColumnsIfMissing('orders', [
+  ['source', "TEXT NOT NULL DEFAULT 'manual'"],
+  ['payment_provider', 'TEXT'],
+  ['payment_reference', 'TEXT'],
+  ['access_token', 'TEXT'],
+]);
 
 module.exports = db;

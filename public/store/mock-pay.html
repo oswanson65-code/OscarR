@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mock Payment (Dev Only) — Peptide Co</title>
+  <link rel="stylesheet" href="/store/css/store.css" />
+</head>
+<body>
+  <main class="wrap" style="padding-top:60px">
+    <div class="card" style="max-width:480px; margin:0 auto; text-align:center">
+      <p class="meta" style="text-transform:uppercase; letter-spacing:0.05em; font-weight:700">Development mock — not a real payment page</p>
+      <h1 style="font-size:22px">Simulate a PayRam payment</h1>
+      <p>Amount due: <strong id="mock-amount"></strong></p>
+      <p class="meta">Reference: <span id="mock-ref"></span></p>
+      <div style="display:flex; flex-direction:column; gap:10px; margin-top:20px">
+        <button class="primary" data-outcome="paid">Simulate: Paid in full</button>
+        <button data-outcome="partial">Simulate: Partial payment</button>
+        <button data-outcome="cancelled">Simulate: Cancel payment</button>
+      </div>
+      <p id="mock-result" style="margin-top:18px; font-size:14px"></p>
+    </div>
+  </main>
+  <script src="/store/js/store-common.js"></script>
+  <script src="/store/js/mock-pay.js"></script>
+</body>
+</html>

@@ -96,12 +96,13 @@ async function renderOrders(container) {
       return;
     }
     const table = UI.h('table');
-    table.innerHTML = `<thead><tr><th>Order</th><th>Contact</th><th>Date</th><th>Status</th><th>Payment</th><th>Total</th><th>Tracking</th><th></th></tr></thead>`;
+    table.innerHTML = `<thead><tr><th>Order</th><th>Contact</th><th>Source</th><th>Date</th><th>Status</th><th>Payment</th><th>Total</th><th>Tracking</th><th></th></tr></thead>`;
     const tbody = UI.h('tbody');
     for (const o of orders) {
       const tr = UI.h('tr', { class: 'clickable', onclick: (e) => { if (e.target.closest('.row-actions')) return; openOrderForm(o); } });
       tr.appendChild(UI.h('td', { html: `<strong>${UI.escapeHtml(o.order_number || o.id.slice(0, 8))}</strong>` }));
       tr.appendChild(UI.h('td', {}, o.contact_name || '—'));
+      tr.appendChild(UI.h('td', { html: o.source === 'storefront' ? '<span class="badge info">storefront</span>' : '<span class="muted">manual</span>' }));
       tr.appendChild(UI.h('td', {}, UI.fmtDate(o.order_date)));
       tr.appendChild(UI.h('td', { html: UI.badge(o.status) }));
       tr.appendChild(UI.h('td', { html: UI.badge(o.payment_status) }));
