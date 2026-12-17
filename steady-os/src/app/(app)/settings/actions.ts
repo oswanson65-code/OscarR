@@ -143,9 +143,8 @@ const inviteSchema = z.object({
 
 /**
  * Invite a teammate. Public sign-up is disabled, so the account only comes into
- * existence through this invitation. If Supabase admin credentials are configured we
- * ask Supabase to email the invite link; otherwise the invitation is recorded and the
- * person can be added from the Supabase dashboard (docs/setup.md).
+ * existence through this invitation: when the invited email requests a sign-in link,
+ * the login page creates the account and emails the link.
  */
 export async function inviteUser(_: ActionResult | null, form: FormData): Promise<ActionResult> {
   try {
@@ -164,20 +163,7 @@ export async function inviteUser(_: ActionResult | null, form: FormData): Promis
       return Boolean(p);
     });
     if (existing) return done("They already had an account, so the role was added directly.");
-    const e = env();
-    if (e.AUTH_MODE === "supabase" && e.NEXT_PUBLIC_SUPABASE_URL && e.SUPABASE_SERVICE_ROLE_KEY) {
-      const res = await fetch(`${e.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/invite?redirect_to=${encodeURIComponent(`${e.APP_URL}/auth/callback`)}`, {
-        method: "POST",
-        headers: { apikey: e.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${e.SUPABASE_SERVICE_ROLE_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ email: v.email }),
-      });
-      if (!res.ok) {
-        console.error("Supabase invite failed", res.status);
-        return { ok: true, message: "Invitation saved, but the invite email could not be sent. Add the user in Supabase Auth and they will get this role on first sign-in." };
-      }
-      return done("Invitation emailed");
-    }
-    return done("Invitation saved. They get this role the first time they sign in.");
+    return done(`Invitation saved. Ask them to open ${env().APP_URL}/login and enter this email to get their sign-in link.`);
   } catch (e) {
     return fail(e);
   }

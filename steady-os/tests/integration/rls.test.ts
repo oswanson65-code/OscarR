@@ -36,7 +36,7 @@ describe("row-level security", () => {
   });
 
   it("gives org-wide owners every location", async () => {
-    const rows = await withUser(owner, (tx) => tx`select distinct location_id from contacts`);
+    const rows = await withUser(owner, (tx) => tx`select distinct location_id from contacts where location_id in (${A.locationId}, ${B.locationId})`);
     expect(rows).toHaveLength(2);
   });
 

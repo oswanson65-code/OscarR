@@ -13,7 +13,9 @@
     "e2e": "playwright test --trace off",
     "db:local": "bash scripts/db-local.sh",
     "db:seed-demo": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/seed-demo.ts",
-    "bootstrap": "tsx --env-file-if-exists=.env.local scripts/bootstrap.ts"
+    "bootstrap": "tsx --env-file-if-exists=.env.local scripts/bootstrap.ts",
+    "vercel-build": "node scripts/migrate.mjs && next build",
+    "db:migrate": "node scripts/migrate.mjs --force"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

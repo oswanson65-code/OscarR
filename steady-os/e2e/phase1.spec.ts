@@ -54,7 +54,8 @@ test("creating a lead in the demo location keeps it local", async ({ page }) => 
   await page.getByRole("button", { name: "New lead" }).click();
   const name = `E2E${Date.now() % 100000}`;
   await page.getByLabel("First name").fill(name);
-  await page.getByLabel("Phone").fill("7045550142");
+  // Unique phone: lead creation de-duplicates on phone and email, and the suite may rerun on the same database.
+  await page.getByLabel("Phone").fill(`704${String(Date.now()).slice(-7)}`);
   await page.getByRole("button", { name: /create|save|add/i }).last().click();
   await expect(page.getByRole("link", { name: new RegExp(name) }).first()).toBeVisible();
 });
@@ -63,7 +64,8 @@ test("owner can set a monthly target in settings", async ({ page }) => {
   await signInAs(page, "owner");
   await page.goto("/settings?tab=targets");
   const row = page.locator("tr", { hasText: "Total leads" });
-  await row.getByLabel("Monthly target").fill("200");
+  // A value that differs from what is saved, since saving an unchanged value is a no-op.
+  await row.getByLabel("Monthly target").fill(String(150 + (Date.now() % 100)));
   await row.getByLabel("Monthly target").press("Enter");
   await expect(page.getByText("Target saved")).toBeVisible();
 });

@@ -1,11 +1,10 @@
-import { NextResponse, after, type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { withSystem } from "@/lib/db";
 import { env } from "@/lib/env";
 import { GHL_WEBHOOK_KEYS_DEFAULT } from "@/lib/ghl/config";
 import { parseKeyList, verifyGhlSignature } from "@/lib/ghl/webhook-verify";
 import { sha256 } from "@/lib/crypto";
 import { enqueue } from "@/lib/jobs/queue";
-import { runWorker } from "@/lib/jobs/worker";
 import { rateLimit } from "@/lib/rate-limit";
 
 /**
@@ -42,7 +41,6 @@ export async function POST(req: NextRequest) {
   if (!row) return NextResponse.json({ ok: true, duplicate: true });
 
   await enqueue("ghl.webhook", { eventId: row.id }, { idempotencyKey: `ghl.webhook:${row.id}` });
-  // Process right after responding so changes appear within seconds; Cron picks up anything left over.
-  after(() => runWorker({ budgetMs: 20_000 }).catch(() => undefined));
+  // enqueue() schedules processing right after this response, so changes appear within seconds.
   return NextResponse.json({ ok: true });
 }

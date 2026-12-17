@@ -22,25 +22,35 @@ The demo location is labelled "Demo · Sample data", shows a banner on every pag
 `supabase/local/auth-shim.sql` stands in for the parts of Supabase Auth that the migrations reference (`auth.users`, `auth.uid()`,
 the `anon`, `authenticated` and `service_role` roles). Never run it against a real Supabase project.
 
-## 2. Supabase project
+## 2. Deploy on Vercel with Supabase (recommended)
 
-1. Create a project (US East is closest to Charlotte).
-2. Apply the migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
-3. Auth settings:
-   - Authentication > Sign In / Providers > Email: keep Email enabled. **Turn off "Allow new users to sign up".** Accounts are invitation only.
-   - Authentication > URL Configuration: Site URL = your app URL; add `<APP_URL>/auth/callback` to Redirect URLs.
-   - Turn on MFA (TOTP) for owners when you are ready; the app works with it.
-4. Copy into Vercel: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
-   and `DATABASE_URL` (Settings > Database > Connection string > Transaction pooler, port 6543).
+This path needs no hand-copied database keys.
 
-## 3. First owner
+1. In Vercel: Add New > Project > import `OscarR`, set **Root Directory** to `steady-os`, and deploy.
+   The first build may fail until the database exists; that is expected.
+2. In the project: Storage > Create Database > **Supabase** (Vercel Marketplace). Connect it to the project for all
+   environments. Vercel then injects `POSTGRES_URL`, `SUPABASE_URL`, the publishable and secret keys and
+   `SUPABASE_JWT_SECRET`; Steady OS reads those names directly.
+3. Project > Settings > Environment Variables, add:
+   - `STEADY_OWNER_EMAIL`: the email that becomes the Owner (used once, on the first production build).
+   - `CRON_SECRET`: any long random string (40+ characters). Vercel sends it to the nightly jobs.
+   - Optional: `ENCRYPTION_KEY`. If unset, the token-encryption key is derived from `SUPABASE_JWT_SECRET`
+     (rotating that secret then means reconnecting GoHighLevel).
+4. Redeploy. Production builds run `scripts/migrate.mjs` first: it applies the migrations, creates the
+   organization and the Charlotte location, and the owner invitation. Preview builds never touch the database.
+5. Supabase dashboard (open it from Vercel > Storage):
+   - Authentication > URL Configuration: Site URL = your Vercel URL; add `<APP_URL>/auth/callback` to Redirect URLs.
+   - Authentication > Sign In / Providers > Email: turn off "Allow new users to sign up". Invited people still get in.
+6. Open the site, enter the owner email, and click the link in the email. Further teammates are invited from
+   Settings > Users and roles, then sign in the same way.
 
-```bash
-DATABASE_URL=<pooler url> npm run bootstrap -- --owner-email <your email> --location Charlotte --ghl-location <GoHighLevel locationId>
-```
+`APP_URL` defaults to the project's production URL on Vercel; set it only for a custom domain.
 
-Then in Supabase: Authentication > Users > Invite user with the same email. On first sign-in the invitation becomes an org-wide Owner membership.
-Further teammates are invited from Settings > Users and roles.
+## 3. Without the Vercel integration
+
+Create a Supabase project yourself, run `npx supabase db push` (or `DATABASE_URL=... npm run db:migrate`), and set
+`DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+`ENCRYPTION_KEY` and `CRON_SECRET` in Vercel. `npm run bootstrap -- --owner-email ...` creates the first owner.
 
 ## 4. GoHighLevel
 
@@ -78,13 +88,12 @@ real time, plus a nightly reconcile. GoHighLevel stays the source of truth for c
 After the first sync, open **Settings > Pipeline stages** and check the mapping of your GoHighLevel stages to Steady stages, and
 **Settings > Calendars** to mark which calendar is the free water test. Metrics depend on both.
 
-## 5. Vercel
+## 5. Background work and plans
 
-1. Import the repo, set Root Directory to `steady-os`.
-2. Environment variables: everything in `.env.example` with `AUTH_MODE=supabase`. Generate `ENCRYPTION_KEY` with
-   `openssl rand -base64 32` and `CRON_SECRET` with `openssl rand -hex 32`. Keep `ENCRYPTION_KEY` safe: losing it means reconnecting GoHighLevel.
-3. `vercel.json` schedules the job worker every minute and the reconcile nightly at 07:15 UTC. Per-minute crons need a Vercel Pro plan;
-   on Hobby the worker still runs immediately after each webhook, and you can change the worker schedule to daily.
+Queued work (webhooks, pushes to GoHighLevel, replies, imports) runs right after the request that created it and
+hands itself off to a fresh function while work remains, so it works on Vercel's free plan. Crons in `vercel.json`
+run once a day (reconcile and a safety sweep), which the Hobby plan allows. On Pro you may add a more frequent
+`/api/cron/worker` schedule.
 
 ## 6. Health checks
 

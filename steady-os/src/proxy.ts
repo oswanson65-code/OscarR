@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { supabasePublicConfig } from "@/lib/supabase/public-config";
 
 /**
  * Optimistic check only: refreshes the Supabase session cookie and sends visitors without a session to /login.
@@ -17,9 +18,9 @@ export async function proxy(req: NextRequest) {
     return res;
   }
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return isPublic ? res : NextResponse.redirect(new URL("/login", req.url));
+  const cfg = supabasePublicConfig();
+  if (!cfg) return isPublic ? res : NextResponse.redirect(new URL("/login", req.url));
+  const { url, key } = cfg;
 
   let response = res;
   const supabase = createServerClient(url, key, {

@@ -26,7 +26,7 @@ export async function getSessionUserId(): Promise<string | null> {
 }
 
 function devSecret(): string {
-  return env().ENCRYPTION_KEY ?? "local-dev-only-secret";
+  return env().ENCRYPTION_KEY ?? "local-dev-only-secret"; // dev sign-in only; never used on Vercel
 }
 
 export function signDevToken(userId: string): string {
