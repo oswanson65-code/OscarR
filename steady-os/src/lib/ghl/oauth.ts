@@ -17,7 +17,7 @@ export type TokenResponse = {
 };
 
 export function redirectUri(): string {
-  return new URL("/api/integrations/ghl/callback", env().APP_URL).toString();
+  return new URL("/api/integrations/crm/callback", env().APP_URL).toString();
 }
 
 export function buildAuthorizeUrl(state: string): string {

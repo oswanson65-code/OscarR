@@ -94,7 +94,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             <dt className="text-muted">Last successful sync</dt><dd>{data.conn?.last_success_at ? `${formatDistanceToNow(data.conn.last_success_at)} ago` : "Never"}</dd>
             <dt className="text-muted">Last error</dt><dd className={data.conn?.last_error ? "text-danger" : ""}>{data.conn?.last_error ?? "None"}</dd>
             <dt className="text-muted">Permissions</dt><dd className="text-[12px] text-muted">{(data.conn?.scopes?.length ? data.conn.scopes : [...GHL_SCOPES]).join(", ")}</dd>
-            <dt className="text-muted">Webhook URL</dt><dd className="font-mono text-[12px] break-all">{new URL("/api/webhooks/ghl", e.APP_URL).toString()}</dd>
+            <dt className="text-muted">Redirect URL</dt><dd className="font-mono text-[12px] break-all">{new URL("/api/integrations/crm/callback", e.APP_URL).toString()}</dd>
+            <dt className="text-muted">Webhook URL</dt><dd className="font-mono text-[12px] break-all">{new URL("/api/webhooks/crm", e.APP_URL).toString()}</dd>
           </dl>
           <div className="space-y-3">
             {!appConfigured && (

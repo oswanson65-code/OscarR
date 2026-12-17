@@ -59,11 +59,12 @@ Steady OS uses GoHighLevel API v2. Two ways to connect, both from **Integrations
 ### Option A: Marketplace app (recommended, required for webhooks)
 
 1. In the GoHighLevel Marketplace developer portal create a private app, distribution "Sub-account".
-2. Redirect URL: `<APP_URL>/api/integrations/ghl/callback`
+2. Redirect URL: `<APP_URL>/api/integrations/crm/callback`. (The portal rejects URLs containing "ghl" or "highlevel";
+   the older `/api/integrations/ghl/callback` path still works for existing installs.)
 3. Scopes: contacts.readonly, contacts.write, opportunities.readonly, opportunities.write, calendars.readonly,
    calendars/events.readonly, calendars/events.write, conversations.readonly, conversations.write,
    conversations/message.readonly, conversations/message.write, users.readonly, locations.readonly.
-4. Webhook URL: `<APP_URL>/api/webhooks/ghl`. Subscribe to: ContactCreate, ContactUpdate, ContactDelete, ContactDndUpdate,
+4. Webhook URL: `<APP_URL>/api/webhooks/crm`. Subscribe to: ContactCreate, ContactUpdate, ContactDelete, ContactDndUpdate,
    ContactTagUpdate, OpportunityCreate, OpportunityUpdate, OpportunityStageUpdate, OpportunityStatusUpdate,
    OpportunityMonetaryValueUpdate, OpportunityAssignedToUpdate, OpportunityDelete, AppointmentCreate, AppointmentUpdate,
    AppointmentDelete, InboundMessage, OutboundMessage, AppInstall, AppUninstall.
@@ -75,9 +76,9 @@ over on 2026-12-21 07:30 UTC are built in; set `GHL_WEBHOOK_PUBLIC_KEYS` only if
 
 ### Option B: Private Integration token (quick start, no webhooks)
 
-In GoHighLevel: Settings > Private Integrations > create one with the scopes above. Paste the token into
-Integrations > GoHighLevel > "Use a private integration token" in Steady OS (stored encrypted). Without webhooks,
-changes arrive through the nightly reconcile and the "Sync now" button only.
+In GoHighLevel: Settings > Private Integrations > create one with the scopes above. Put the token in Vercel as
+`GHL_PRIVATE_INTEGRATION_TOKEN` and redeploy, then in Steady OS open Integrations > GoHighLevel, enter the location ID
+and click Connect. Without webhooks, changes arrive through the nightly reconcile and the "Sync now" button only.
 
 ### What syncs
 

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: vi.fn() }));
 
 import { NextRequest } from "next/server";
-import { POST as webhook } from "@/app/api/webhooks/ghl/route";
+import { POST as webhook } from "@/app/api/webhooks/crm/route";
 import { encrypt, decrypt } from "@/lib/crypto";
 import { GhlClient, NotConnectedError, ghlFor } from "@/lib/ghl/client";
 import { mapOpportunity } from "@/lib/ghl/mappers";
@@ -32,7 +32,7 @@ function signedRequest(payload: unknown, opts: { badSig?: boolean } = {}) {
   const body = JSON.stringify(payload);
   const key = (globalThis as { __webhookPrivateKey?: KeyObject }).__webhookPrivateKey!;
   const sig = sign(null, Buffer.from(opts.badSig ? body + "x" : body), key).toString("base64");
-  return new NextRequest("http://localhost/api/webhooks/ghl", { method: "POST", body, headers: { "x-ghl-signature": sig, "content-type": "application/json" } });
+  return new NextRequest("http://localhost/api/webhooks/crm", { method: "POST", body, headers: { "x-ghl-signature": sig, "content-type": "application/json" } });
 }
 
 beforeAll(async () => {
