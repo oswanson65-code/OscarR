@@ -63,7 +63,10 @@ Steady OS uses GoHighLevel API v2. Two ways to connect, both from **Integrations
    the older `/api/integrations/ghl/callback` path still works for existing installs.)
 3. Scopes: contacts.readonly, contacts.write, opportunities.readonly, opportunities.write, calendars.readonly,
    calendars/events.readonly, calendars/events.write, conversations.readonly, conversations.write,
-   conversations/message.readonly, conversations/message.write, users.readonly, locations.readonly.
+   conversations/message.readonly, conversations/message.write, users.readonly, locations.readonly, oauth.readonly,
+   oauth.write. The last two matter when the app is installed by an agency user: GoHighLevel then returns an agency
+   (Company) token, and Steady OS uses it to find the sub-account the app was installed on and mint that sub-account's
+   token.
 4. Webhook URL: `<APP_URL>/api/webhooks/crm`. Subscribe to: ContactCreate, ContactUpdate, ContactDelete, ContactDndUpdate,
    ContactTagUpdate, OpportunityCreate, OpportunityUpdate, OpportunityStageUpdate, OpportunityStatusUpdate,
    OpportunityMonetaryValueUpdate, OpportunityAssignedToUpdate, OpportunityDelete, AppointmentCreate, AppointmentUpdate,
