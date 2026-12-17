@@ -26,7 +26,7 @@ const MESSAGES: Record<string, string> = {
   invalid_state: "That connection attempt expired or was started by someone else. Start again.",
   token_exchange_failed: "GoHighLevel did not accept the authorization. Check the app's client ID, secret and redirect URL.",
   location_mismatch: "That GoHighLevel sub-account is different from the one already mapped to this location.",
-  already_mapped: "That GoHighLevel sub-account is already connected to another Steady OS location.",
+  already_mapped: "That GoHighLevel sub-account is already connected to another Steady CRM location.",
   not_a_location_install: "GoHighLevel did not say which sub-account the app was installed on. Connect again and pick the Steady Water Co sub-account.",
   choose_one_location: "The app is installed on more than one GoHighLevel sub-account. Connect again and pick only the one for this location.",
   location_token_failed: "GoHighLevel did not issue a sub-account token for this install. Connect again; if it keeps failing, uninstall the app in GoHighLevel first.",
@@ -92,7 +92,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         </CardHeader>
         <CardBody className="grid gap-5 md:grid-cols-2">
           <dl className="grid grid-cols-[140px_1fr] gap-y-1.5 text-[13px]">
-            <dt className="text-muted">Sync direction</dt><dd>Two-way: GoHighLevel → Steady OS by webhook and nightly reconciliation; pipeline moves, new leads and replies → GoHighLevel</dd>
+            <dt className="text-muted">Sync direction</dt><dd>Two-way: GoHighLevel → Steady CRM by webhook and nightly reconciliation; pipeline moves, new leads and replies → GoHighLevel</dd>
             <dt className="text-muted">Auth method</dt><dd>{data.conn?.auth_type === "private_token" ? "Private integration token (no webhooks)" : data.conn ? "OAuth marketplace app" : "—"}</dd>
             <dt className="text-muted">GHL location ID</dt><dd className="font-mono text-[12px]">{data.conn?.external_account_id ?? "—"}</dd>
             <dt className="text-muted">Last successful sync</dt><dd>{data.conn?.last_success_at ? `${formatDistanceToNow(data.conn.last_success_at)} ago` : "Never"}</dd>

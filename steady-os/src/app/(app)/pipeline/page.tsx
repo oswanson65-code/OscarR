@@ -81,7 +81,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
           </form>
         ) : undefined}
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Open opportunities" value={String(data.opps.length)} />
         <Stat label="Open pipeline value" value={money(openValue)} />
         <Stat label="Won value, last 90 days (booked)" value={money(data.totals.won_value)} />
@@ -89,9 +89,9 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
       </div>
       <Kanban stages={data.stages} opps={data.opps} conversion={data.conv} canEdit={ctx.permissions.has("pipeline.edit")} />
       {data.lost.length > 0 && (
-        <Card className="mt-4"><CardBody>
-          <h2 className="mb-2 text-[13px] font-semibold">Lost reasons, last 90 days</h2>
-          <ul className="text-[13px]">{data.lost.map((l, i) => <li key={i} className="flex justify-between"><span>{l.reason ?? "No reason recorded"}</span><span className="tabular text-muted">{l.n}</span></li>)}</ul>
+        <Card className="mt-5"><CardBody className="pt-4">
+          <h2 className="mb-2 text-[14px] font-semibold">Lost reasons, last 90 days</h2>
+          <ul className="divide-y text-[13px]">{data.lost.map((l, i) => <li key={i} className="flex justify-between py-2"><span>{l.reason ?? "No reason recorded"}</span><span className="tabular text-muted">{l.n}</span></li>)}</ul>
         </CardBody></Card>
       )}
     </div>
@@ -100,10 +100,10 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <Card><CardBody className="py-3">
-      <div className="text-[12px] text-muted">{label}</div>
-      <div className="tabular mt-0.5 text-lg font-semibold">{value}</div>
-      {hint && <div className="text-[12px] text-muted">{hint}</div>}
-    </CardBody></Card>
+    <Card className="px-4 py-3.5">
+      <div className="text-[12px] font-medium leading-snug text-muted">{label}</div>
+      <div className="tabular mt-1 text-[22px] font-semibold leading-tight tracking-[-0.03em]">{value}</div>
+      {hint && <div className="mt-0.5 text-[12px] text-muted">{hint}</div>}
+    </Card>
   );
 }

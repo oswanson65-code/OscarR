@@ -21,7 +21,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     order by c.updated_at desc limit 300`);
   return (
     <div>
-      <PageHeader title="Customers" description="Everyone in GoHighLevel for this location, with their full history in Steady OS." />
+      <PageHeader title="Customers" description="Everyone in GoHighLevel for this location, with their full history in Steady CRM." />
       <form className="mb-3 flex flex-wrap gap-2">
         <Input name="q" defaultValue={q} placeholder="Search name, phone, email or city" className="w-72" aria-label="Search customers" />
         <select name="stage" defaultValue={stage} className="h-9 rounded-md border bg-surface px-2 text-sm" aria-label="Lifecycle">

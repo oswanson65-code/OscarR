@@ -26,18 +26,18 @@ export function GrowthSimulator({ actual }: { actual: Actual }) {
 
   return (
     <Card>
-      <CardHeader>
-        <div>
+      <CardHeader className="pt-5">
+        <div className="min-w-0">
           <CardTitle>Growth simulator</CardTitle>
-          <p className="text-[12px] text-muted">Projection from the assumptions below. Not business data.</p>
+          <p className="text-[12.5px] text-muted">Play with the numbers. A projection, not business data.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {hasActual && <Button size="sm" variant="secondary" onClick={useActual} title="Booking, show and close rates and average deal from the last 90 days of synced data">Use my last 90 days</Button>}
           <Button size="sm" variant="ghost" onClick={() => setI(SIM_DEFAULTS)}>Reset</Button>
         </div>
       </CardHeader>
-      <CardBody className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+      <CardBody className="grid gap-6 pt-3 lg:grid-cols-[1fr_1.1fr]">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
           <Money label="Monthly ad budget" value={i.adBudget} onChange={set("adBudget")} />
           <Money label="Average system sale" value={i.avgSale} onChange={set("avgSale")} />
           <Money label="Direct cost per installation" value={i.directCostPerInstall} onChange={set("directCostPerInstall")} />
@@ -56,14 +56,14 @@ export function GrowthSimulator({ actual }: { actual: Actual }) {
           </div>
           <ol className="grid grid-cols-4 gap-2 text-center" aria-label="Projected funnel">
             {[["Leads", out.leads], ["Booked tests", out.bookedTests], ["Completed tests", out.completedTests], ["Systems sold", out.systemsSold]].map(([l, v], idx) => (
-              <li key={l as string} className="rounded-md bg-surface-muted px-2 py-2">
+              <li key={l as string} className="rounded-xl bg-surface-muted px-2 py-2.5">
                 <div className="tabular text-lg font-semibold">{n0(v as number)}</div>
                 <div className="text-[11.5px] text-muted">{l}</div>
                 {idx > 0 && <span className="sr-only">then</span>}
               </li>
             ))}
           </ol>
-          <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-[13px]">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px]">
             <span>Ad budget needed for</span>
             <Input type="number" min={0} step={5000} value={target} onChange={(e) => setTarget(Number(e.target.value) || 0)} className="h-8 w-28" aria-label="Revenue target" />
             <span>a month:</span>
@@ -97,16 +97,16 @@ function Slider({ label, value, min, max, step, display, onChange }: { label: st
   const id = label.replace(/\W+/g, "-").toLowerCase();
   return (
     <div className="space-y-1">
-      <div className="flex justify-between"><Label htmlFor={id}>{label}</Label><span className="tabular text-[13px] font-medium">{display}</span></div>
+      <div className="flex items-baseline justify-between gap-3"><Label htmlFor={id}>{label}</Label><span className="tabular rounded-full bg-primary-soft px-2 py-0.5 text-[12px] font-semibold text-primary">{display}</span></div>
       <input id={id} type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-[var(--primary)]" />
     </div>
   );
 }
 function Out({ label, value, strong, tone }: { label: string; value: string; strong?: boolean; tone?: "danger" }) {
   return (
-    <div className="rounded-md border px-3 py-2">
+    <div className={`rounded-xl border px-3.5 py-3 ${strong ? "border-primary/20 bg-primary-soft/60" : ""}`}>
       <div className="text-[12px] text-muted">{label}</div>
-      <div className={`tabular ${strong ? "text-xl" : "text-base"} font-semibold ${tone === "danger" ? "text-danger" : ""}`}>{value}</div>
+      <div className={`tabular mt-0.5 ${strong ? "text-[22px] tracking-[-0.03em]" : "text-[17px]"} font-semibold ${tone === "danger" ? "text-danger" : ""}`}>{value}</div>
     </div>
   );
 }

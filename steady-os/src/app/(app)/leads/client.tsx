@@ -49,7 +49,7 @@ export function NewLeadButton() {
     return r;
   }, null);
   return (
-    <Dialog open={open} onOpenChange={setOpen} title="New lead" description="Creates the contact in Steady OS and in GoHighLevel." trigger={<Button><Plus /> New lead</Button>}>
+    <Dialog open={open} onOpenChange={setOpen} title="New lead" description="Creates the contact in Steady CRM and in GoHighLevel." trigger={<Button><Plus /> New lead</Button>}>
       <form action={action} className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1"><Label htmlFor="firstName">First name</Label><Input id="firstName" name="firstName" required maxLength={80} /></div>

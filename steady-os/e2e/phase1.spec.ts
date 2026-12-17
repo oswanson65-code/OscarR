@@ -9,7 +9,7 @@ async function signInAs(page: Page, role: string) {
 test("owner sees every Phase 1 screen with the demo banner", async ({ page }) => {
   await signInAs(page, "owner");
   for (const [path, heading] of [
-    ["/dashboard", "Executive dashboard"], ["/actions", "Daily action center"], ["/leads", "Leads"], ["/pipeline", "Pipeline"],
+    ["/dashboard", /^Good (morning|afternoon|evening)/], ["/actions", "Daily action center"], ["/leads", "Leads"], ["/pipeline", "Pipeline"],
     ["/conversations", "Conversations"], ["/appointments", "Appointments"], ["/customers", "Customers"],
     ["/integrations", "Integrations"], ["/settings", "Settings"],
   ] as const) {

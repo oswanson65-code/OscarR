@@ -39,7 +39,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
       union all
       select a.starts_at, 'appointment', initcap(replace(a.kind, '_', ' ')) || ' · ' || a.status, a.address from appointments a where a.contact_id = ${id}
       union all
-      select h.changed_at, 'stage', 'Moved to ' || coalesce(s.name, 'unknown stage') || case when h.source = 'steady_os' then ' in Steady OS' else '' end,
+      select h.changed_at, 'stage', 'Moved to ' || coalesce(s.name, 'unknown stage') || case when h.source = 'steady_os' then ' in Steady CRM' else '' end,
         case when h.to_status is distinct from h.from_status then 'Status ' || coalesce(h.to_status, '') else null end
       from opportunity_stage_history h join opportunities o on o.id = h.opportunity_id left join pipeline_stages s on s.id = h.to_stage_id where o.contact_id = ${id}
       union all
