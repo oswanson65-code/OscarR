@@ -48,7 +48,7 @@ export default async function SteadyAiPage({ searchParams }: { searchParams: Pro
         <PageHeader title="Steady AI" />
         <EmptyState
           title="Steady AI is not set up yet"
-          body="It needs an Anthropic API key in the Vercel settings (ANTHROPIC_API_KEY). The setup guide explains each step. Everything else in Steady OS keeps working without it."
+          body="It needs an Anthropic API key in the Vercel settings (ANTHROPIC_API_KEY). The setup guide explains each step. Everything else in Steady CRM keeps working without it."
           action={ctx.permissions.has("integrations.manage") ? <Button asChild variant="secondary"><Link href="/integrations">Open Integrations</Link></Button> : undefined}
         />
       </div>

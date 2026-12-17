@@ -133,7 +133,7 @@ export function Chat({
             <Sparkles className="mx-auto size-6 text-primary" aria-hidden />
             <h2 className="mt-2 text-lg font-semibold">Ask Steady AI</h2>
             <p className="mt-1 text-sm text-muted">
-              Answers come from your live Steady OS data with links to the records behind them. Steady AI never sends a message or changes a record without your approval.
+              Answers come from your live Steady CRM data with links to the records behind them. Steady AI never sends a message or changes a record without your approval.
             </p>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
               {STARTERS.slice(0, compact ? 4 : 6).map((s) => (
@@ -215,7 +215,7 @@ function Chip({ t }: { t: ToolChip }) {
   return t.status === "approval" ? <Link href="/approvals">{body}</Link> : body;
 }
 
-/** Only links to pages inside Steady OS are clickable; anything else is shown as plain text. */
+/** Only links to pages inside Steady CRM are clickable; anything else is shown as plain text. */
 function SafeLink({ href, children }: { href?: string; children?: React.ReactNode }) {
   if (href && href.startsWith("/") && !href.startsWith("//")) return <Link href={href} className="text-primary underline-offset-2 hover:underline">{children}</Link>;
   return <span>{children}</span>;

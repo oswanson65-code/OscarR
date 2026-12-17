@@ -5,13 +5,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useTheme } from "next-themes";
 import { DropdownMenu, Popover } from "radix-ui";
-import { Bell, ChevronsLeft, ChevronsRight, LogOut, Menu, Moon, Search, Sun, X, MapPin, Check, Sparkles, Maximize2 } from "lucide-react";
+import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, X, MapPin, Check, Sparkles, Maximize2 } from "lucide-react";
 import { Chat } from "@/components/ai/chat";
 import type { NavGroup } from "@/lib/nav/items";
 import type { LocationSummary, Brand } from "@/lib/auth/context";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { cn } from "@/lib/ui/cn";
 import { NavIcon } from "@/components/shell/icons";
+import { LogoMark, Wordmark } from "@/components/brand/logo";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { Toaster } from "@/components/ui/toast";
 import {
@@ -68,102 +69,107 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, a
 
   const brandStyle = { "--brand": brand.primaryColor, "--brand-accent": brand.accentColor } as React.CSSProperties;
 
-  const sidebar = (isMobile: boolean) => (
-    <nav aria-label="Main" className="flex h-full flex-col">
-      <div className={cn("flex h-14 items-center gap-2 border-b px-3", collapsed && !isMobile && "justify-center px-0")}>
-        {brand.logoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={brand.logoUrl} alt="" className="size-7 rounded" />
-        ) : (
-          <div className="grid size-7 place-items-center rounded bg-primary text-[12px] font-bold text-primary-foreground" aria-hidden>S</div>
-        )}
-        {(!collapsed || isMobile) && (
-          <div className="min-w-0 leading-tight">
-            <div className="truncate text-[13px] font-semibold">Steady OS</div>
-            <div className="truncate text-[11.5px] text-muted">{brand.displayName}</div>
-          </div>
-        )}
-        {isMobile && (
-          <button className="ml-auto rounded p-1 hover:bg-surface-muted" onClick={() => setMobileOpen(false)} aria-label="Close menu">
-            <X className="size-4" />
+  const flat = nav.flatMap((g) => g.items);
+  const tabs = ["/dashboard", "/pipeline", "/leads", "/conversations"].map((h) => flat.find((i) => i.href === h)).filter((i) => i !== undefined);
+  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
+
+  const sidebar = (isMobile: boolean) => {
+    const wide = !collapsed || isMobile;
+    return (
+      <nav aria-label="Main" className="flex h-full flex-col">
+        <div className={cn("flex h-16 items-center gap-2 px-4", !wide && "justify-center px-0")}>
+          <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-lg" aria-label="Steady CRM home">
+            {brand.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={brand.logoUrl} alt="" className="size-8 rounded-[9px]" />
+            ) : (
+              <LogoMark />
+            )}
+            {wide && <Wordmark />}
+          </Link>
+          {isMobile && (
+            <button className="ml-auto rounded-full p-2 text-muted hover:bg-surface-muted hover:text-foreground" onClick={() => setMobileOpen(false)} aria-label="Close menu">
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+        {wide && <LocationSwitcher locations={locations} activeId={activeLocationId} />}
+        <div className="flex-1 overflow-y-auto px-3 pb-3 pt-1">
+          {nav.map((g) => (
+            <div key={g.label} className="mb-4">
+              {wide && <div className="px-2.5 pb-1.5 text-[11.5px] font-medium text-muted/80">{g.label}</div>}
+              <ul className="space-y-0.5">
+                {g.items.map((item) => {
+                  const active = isActive(item.href);
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        title={!wide ? item.label : undefined}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "group flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] text-foreground/75 transition-colors hover:bg-surface-muted hover:text-foreground",
+                          active && "bg-primary-soft font-medium text-primary hover:bg-primary-soft hover:text-primary",
+                          !wide && "justify-center px-0",
+                        )}
+                      >
+                        <NavIcon name={item.icon} className={cn("size-[17px] shrink-0", active ? "text-primary" : "text-muted group-hover:text-foreground")} />
+                        {wide && <span className="truncate">{item.label}</span>}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+        {!isMobile && (
+          <button
+            onClick={toggle}
+            className="m-3 mt-0 flex h-9 items-center gap-2 rounded-lg px-2.5 text-[13px] text-muted hover:bg-surface-muted hover:text-foreground"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? <ChevronsRight className="mx-auto size-4" /> : <><ChevronsLeft className="size-4" /> Collapse</>}
           </button>
         )}
-      </div>
-      {(!collapsed || isMobile) && <LocationSwitcher locations={locations} activeId={activeLocationId} />}
-      <div className="flex-1 overflow-y-auto px-2 py-2">
-        {nav.map((g) => (
-          <div key={g.label} className="mb-3">
-            {(!collapsed || isMobile) && <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">{g.label}</div>}
-            <ul>
-              {g.items.map((item) => {
-                const active = pathname === item.href || pathname.startsWith(item.href + "/");
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      title={collapsed && !isMobile ? item.label : undefined}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-foreground/85 hover:bg-surface-muted",
-                        active && "bg-surface-muted font-medium text-foreground",
-                        collapsed && !isMobile && "justify-center px-0",
-                      )}
-                    >
-                      <NavIcon name={item.icon} className={cn("size-4 shrink-0", active ? "text-primary" : "text-muted")} />
-                      {(!collapsed || isMobile) && <span className="truncate">{item.label}</span>}
-                      {(!collapsed || isMobile) && item.phase && (
-                        <span className="ml-auto rounded bg-surface-muted px-1 text-[10.5px] text-muted">P{item.phase}</span>
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </div>
-      {!isMobile && (
-        <button
-          onClick={toggle}
-          className="flex h-10 items-center gap-2 border-t px-3 text-[13px] text-muted hover:text-foreground"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        >
-          {collapsed ? <ChevronsRight className="mx-auto size-4" /> : <><ChevronsLeft className="size-4" /> Collapse</>}
-        </button>
-      )}
-    </nav>
-  );
+      </nav>
+    );
+  };
 
   return (
     <div style={brandStyle} className="flex min-h-screen">
-      <aside className={cn("sticky top-0 hidden h-screen shrink-0 border-r bg-surface md:block", collapsed ? "w-14" : "w-60")}>{sidebar(false)}</aside>
+      <aside className={cn("sticky top-0 hidden h-screen shrink-0 border-r bg-surface md:block", collapsed ? "w-[68px]" : "w-64")}>{sidebar(false)}</aside>
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 md:hidden">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 bg-surface shadow-xl">{sidebar(true)}</aside>
+        <div className="fixed inset-0 z-50 md:hidden">
+          <div className="animate-fade absolute inset-0 bg-[#060a13]/45 backdrop-blur-[2px]" onClick={() => setMobileOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-[86vw] max-w-80 border-r bg-surface shadow-pop">{sidebar(true)}</aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-surface/95 px-3 backdrop-blur md:px-5">
-          <button className="rounded p-1.5 hover:bg-surface-muted md:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
-            <Menu className="size-5" />
-          </button>
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur-xl md:px-6">
+          <Link href="/" className="flex items-center gap-2 [--wm-bg:var(--background)] md:hidden" aria-label="Steady CRM home">
+            <LogoMark className="size-7" />
+            <Wordmark />
+          </Link>
           <button
             onClick={() => setPaletteOpen(true)}
-            className="flex h-8 w-full max-w-md items-center gap-2 rounded-md border bg-background px-2.5 text-[13px] text-muted hover:border-ring"
+            className="hidden h-10 w-full max-w-md items-center gap-2.5 rounded-full border bg-surface px-4 text-[13.5px] text-muted shadow-card transition-colors hover:border-primary/40 md:flex"
           >
             <Search className="size-4" />
-            <span>Search or jump to…</span>
-            <kbd className="ml-auto hidden rounded border px-1 text-[11px] sm:inline">⌘K</kbd>
+            <span>Search customers, deals or pages</span>
+            <kbd className="ml-auto rounded-md border bg-surface-muted px-1.5 py-0.5 font-sans text-[11px]">⌘K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-1">
+            <button onClick={() => setPaletteOpen(true)} className="rounded-full p-2.5 text-muted hover:bg-surface-muted hover:text-foreground md:hidden" aria-label="Search">
+              <Search className="size-[18px]" />
+            </button>
             {aiEnabled && !pathname.startsWith("/ai") && (
               <button
                 onClick={() => setAiOpen(true)}
-                className="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[13px] hover:bg-surface-muted"
+                className="mr-1 flex h-9 items-center gap-1.5 rounded-full bg-[linear-gradient(135deg,var(--primary),var(--sky))] px-3 text-[13px] font-medium text-white shadow-[0_4px_14px_-4px_rgb(37_99_255/.55)] transition-transform hover:scale-[1.02] active:scale-[.98] sm:px-3.5"
                 aria-label="Ask Steady AI"
               >
-                <Sparkles className="size-4 text-primary" />
+                <Sparkles className="size-4" />
                 <span className="hidden sm:inline">Ask Steady AI</span>
               </button>
             )}
@@ -172,19 +178,35 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, a
             <UserMenu user={user} />
           </div>
         </header>
-        <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-3 py-5 md:px-6">{children}</main>
+        <main id="main" className="mx-auto w-full max-w-[1360px] flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-10">{children}</main>
       </div>
+      <nav aria-label="Quick" className="fixed inset-x-3 bottom-3 z-40 flex items-stretch justify-around rounded-2xl border bg-surface/90 p-1.5 shadow-pop backdrop-blur-xl md:hidden" style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
+        {tabs.map((t) => {
+          const active = isActive(t.href);
+          return (
+            <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined}
+              className={cn("flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium", active ? "bg-primary-soft text-primary" : "text-muted")}>
+              <NavIcon name={t.icon} className="size-5" />
+              <span className="truncate">{t.label === "Conversations" ? "Inbox" : t.label}</span>
+            </Link>
+          );
+        })}
+        <button onClick={() => setMobileOpen(true)} className="flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium text-muted" aria-label="Open menu">
+          <Menu className="size-5" />
+          <span>More</span>
+        </button>
+      </nav>
       {aiOpen && (
-        <div className="fixed inset-0 z-40">
-          <div className="absolute inset-0 bg-black/30" onClick={() => setAiOpen(false)} />
-          <aside role="dialog" aria-label="Steady AI" className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l bg-surface shadow-xl">
-            <div className="flex items-center gap-2 border-b px-3 py-2">
-              <Sparkles className="size-4 text-primary" />
-              <span className="text-[14px] font-semibold">Steady AI</span>
-              <Link href="/ai" onClick={() => setAiOpen(false)} className="ml-auto rounded p-1.5 hover:bg-surface-muted" aria-label="Open full screen">
+        <div className="fixed inset-0 z-50">
+          <div className="animate-fade absolute inset-0 bg-[#060a13]/35 backdrop-blur-[2px]" onClick={() => setAiOpen(false)} />
+          <aside role="dialog" aria-label="Steady AI" className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l bg-surface shadow-pop">
+            <div className="flex h-16 items-center gap-2 border-b px-4">
+              <span className="grid size-8 place-items-center rounded-lg bg-[linear-gradient(135deg,var(--primary),var(--sky))] text-white"><Sparkles className="size-4" /></span>
+              <span className="text-[15px] font-semibold">Steady AI</span>
+              <Link href="/ai" onClick={() => setAiOpen(false)} className="ml-auto rounded-full p-2 text-muted hover:bg-surface-muted hover:text-foreground" aria-label="Open full screen">
                 <Maximize2 className="size-4" />
               </Link>
-              <button onClick={() => setAiOpen(false)} className="rounded p-1.5 hover:bg-surface-muted" aria-label="Close Steady AI">
+              <button onClick={() => setAiOpen(false)} className="rounded-full p-2 text-muted hover:bg-surface-muted hover:text-foreground" aria-label="Close Steady AI">
                 <X className="size-4" />
               </button>
             </div>
@@ -206,26 +228,27 @@ function LocationSwitcher({ locations, activeId }: { locations: LocationSummary[
   const active = locations.find((l) => l.id === activeId);
   if (locations.length <= 1) {
     return (
-      <div className="flex items-center gap-1.5 border-b px-3 py-2 text-[12.5px] text-muted">
-        <MapPin className="size-3.5" /> {active?.name}
+      <div className="mx-3 mb-3 flex items-center gap-2 rounded-xl border bg-surface-muted/60 px-3 py-2 text-[12.5px] text-muted">
+        <MapPin className="size-3.5 text-primary" /> <span className="truncate">{active?.name}</span>
       </div>
     );
   }
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="flex w-full items-center gap-1.5 border-b px-3 py-2 text-left text-[12.5px] hover:bg-surface-muted" aria-label="Switch location">
-        <MapPin className="size-3.5 text-muted" />
+      <DropdownMenu.Trigger className="mx-3 mb-3 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-xl border bg-surface-muted/60 px-3 py-2 text-left text-[12.5px] transition-colors hover:border-primary/40" aria-label="Switch location">
+        <MapPin className="size-3.5 text-primary" />
         <span className="truncate">{active?.name}</span>
-        {active?.isDemo && <span className="rounded bg-warning/15 px-1 text-[10.5px] text-warning">Demo</span>}
+        <ChevronsUpDown className="ml-auto size-3.5 text-muted" />
+        {active?.isDemo && <span className="rounded-full bg-warning/15 px-1.5 text-[10.5px] text-warning">Demo</span>}
         {pending && <span className="ml-auto text-[11px] text-muted">Switching…</span>}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} className="z-50 min-w-56 rounded-md border bg-surface p-1 shadow-lg">
+        <DropdownMenu.Content align="start" sideOffset={4} className="z-50 min-w-56 rounded-xl border bg-surface p-1 shadow-pop">
           {locations.map((l) => (
             <DropdownMenu.Item
               key={l.id}
               onSelect={() => start(async () => { await switchLocation(l.id); router.refresh(); })}
-              className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-surface-muted"
+              className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-surface-muted"
             >
               {l.id === activeId ? <Check className="size-3.5" /> : <span className="size-3.5" />}
               {l.name}
@@ -243,8 +266,8 @@ function ThemeToggle() {
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const dark = mounted && resolvedTheme === "dark";
   return (
-    <button onClick={() => setTheme(dark ? "light" : "dark")} className="rounded-md p-2 hover:bg-surface-muted" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>
-      {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+    <button onClick={() => setTheme(dark ? "light" : "dark")} className="rounded-full p-2.5 text-muted hover:bg-surface-muted hover:text-foreground" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>
+      {dark ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
     </button>
   );
 }
@@ -263,14 +286,14 @@ function Notifications({ initialUnread }: { initialUnread: number }) {
   };
   return (
     <Popover.Root onOpenChange={(o) => o && load()}>
-      <Popover.Trigger className="relative rounded-md p-2 hover:bg-surface-muted" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
-        <Bell className="size-4" />
-        {unread > 0 && <span className="absolute right-1 top-1 size-2 rounded-full bg-danger" />}
+      <Popover.Trigger className="relative rounded-full p-2.5 text-muted hover:bg-surface-muted hover:text-foreground" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
+        <Bell className="size-[18px]" />
+        {unread > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-danger ring-2 ring-background" />}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} className="z-50 w-80 rounded-lg border bg-surface shadow-lg">
-          <div className="flex items-center justify-between border-b px-3 py-2">
-            <span className="text-[13px] font-semibold">Notifications</span>
+        <Popover.Content align="end" sideOffset={6} className="z-50 w-80 overflow-hidden rounded-2xl border bg-surface shadow-pop">
+          <div className="flex items-center justify-between border-b px-4 py-3">
+            <span className="text-[14px] font-semibold">Notifications</span>
             {unread > 0 && (
               <button className="text-[12px] text-primary hover:underline" onClick={async () => { await markAllNotificationsRead(); setUnread(0); load(); }}>
                 Mark all read
@@ -282,7 +305,7 @@ function Notifications({ initialUnread }: { initialUnread: number }) {
             {!error && items === null && <p className="p-3 text-[13px] text-muted">Loading…</p>}
             {items?.length === 0 && <p className="p-3 text-[13px] text-muted">You are all caught up.</p>}
             {items?.map((n) => (
-              <Link key={n.id} href={n.link ?? "#"} className={cn("block border-b px-3 py-2 last:border-0 hover:bg-surface-muted", !n.read && "bg-accent/5")}>
+              <Link key={n.id} href={n.link ?? "#"} className={cn("block border-b px-3 py-2 last:border-0 hover:bg-surface-muted", !n.read && "bg-primary-soft/60")}>
                 <div className="text-[13px] font-medium">{n.title}</div>
                 {n.body && <div className="line-clamp-2 text-[12px] text-muted">{n.body}</div>}
                 <div className="mt-0.5 text-[11px] text-muted">{new Date(n.createdAt).toLocaleString()}</div>
@@ -299,18 +322,18 @@ function UserMenu({ user }: { user: Props["user"] }) {
   const initials = (user.name ?? user.email).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 2).map((s) => s[0]?.toUpperCase()).join("");
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="ml-1 grid size-8 place-items-center rounded-full bg-primary text-[12px] font-semibold text-primary-foreground" aria-label="Account menu">
+      <DropdownMenu.Trigger className="ml-1 grid size-9 place-items-center rounded-full bg-[linear-gradient(135deg,#0b1324,#22314f)] text-[12px] font-semibold text-white ring-2 ring-surface dark:bg-[linear-gradient(135deg,var(--primary),var(--sky))]" aria-label="Account menu">
         {initials}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={6} className="z-50 w-60 rounded-md border bg-surface p-1 shadow-lg">
+        <DropdownMenu.Content align="end" sideOffset={6} className="z-50 w-64 rounded-2xl border bg-surface p-1.5 shadow-pop">
           <div className="px-2 py-1.5">
             <div className="truncate text-[13px] font-medium">{user.name ?? user.email}</div>
             <div className="truncate text-[12px] text-muted">{user.email}</div>
             <div className="mt-1 text-[11.5px] text-muted">{user.roles.map((r) => ROLE_LABELS[r]).join(", ")}</div>
           </div>
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <DropdownMenu.Item onSelect={() => signOut()} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-surface-muted">
+          <DropdownMenu.Item onSelect={() => signOut()} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-surface-muted">
             <LogOut className="size-4" /> Sign out
           </DropdownMenu.Item>
         </DropdownMenu.Content>

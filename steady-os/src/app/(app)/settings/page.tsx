@@ -115,7 +115,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </CardHeader>
             <CardBody>
               <p className="mb-3 text-sm text-muted">
-                GoHighLevel sub-account: {data.l.ghl_location_id ? <code>{data.l.ghl_location_id}</code> : "not connected"}. Quiet hours block outbound SMS and email from Steady OS.
+                GoHighLevel sub-account: {data.l.ghl_location_id ? <code>{data.l.ghl_location_id}</code> : "not connected"}. Quiet hours block outbound SMS and email from Steady CRM.
               </p>
               <LocationForm l={data.l} />
             </CardBody>
@@ -147,7 +147,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {data.kind === "calendars" && (
         data.cals.length === 0 ? <EmptyState title="No calendars synced yet" body="Calendars appear here after GoHighLevel is connected." /> : (
           <Card>
-            <CardBody className="text-sm text-muted">Tell Steady OS what each calendar is for. Installation and service calendars are left out of booking, show and close rates.</CardBody>
+            <CardBody className="text-sm text-muted">Tell Steady CRM what each calendar is for. Installation and service calendars are left out of booking, show and close rates.</CardBody>
             <Table>
               <thead><tr><Th>Calendar</Th><Th className="text-right">Appointments</Th><Th>Used for</Th></tr></thead>
               <tbody>

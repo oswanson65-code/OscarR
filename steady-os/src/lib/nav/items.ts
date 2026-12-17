@@ -15,20 +15,10 @@ export const NAV: NavGroup[] = [
   {
     label: "Overview",
     items: [
-      { label: "Executive dashboard", href: "/dashboard", icon: "LayoutDashboard", permission: "dashboard.view", keywords: "metrics kpi revenue" },
-      { label: "Daily action center", href: "/actions", icon: "ListChecks", permission: "actions.view", keywords: "tasks today" },
+      { label: "Dashboard", href: "/dashboard", icon: "LayoutDashboard", permission: "dashboard.view", keywords: "metrics kpi revenue executive dashboard" },
+      { label: "Today", href: "/actions", icon: "ListChecks", permission: "actions.view", keywords: "tasks today daily action center" },
       { label: "Steady AI", href: "/ai", icon: "Sparkles", permission: "ai.use", keywords: "assistant ask chat" },
       { label: "Approvals", href: "/approvals", icon: "BadgeCheck", permission: "ai.use", keywords: "approve proposed messages" },
-    ],
-  },
-  {
-    label: "Marketing",
-    items: [
-      { label: "Marketing dashboard", href: "/soon/marketing", icon: "Megaphone", permission: "marketing.view", phase: 3 },
-      { label: "Lead attribution", href: "/soon/attribution", icon: "Route", permission: "marketing.view", phase: 3 },
-      { label: "Campaign performance", href: "/soon/campaigns", icon: "BarChart3", permission: "marketing.view", phase: 3 },
-      { label: "Creative library", href: "/soon/creatives", icon: "Image", permission: "marketing.view", phase: 3 },
-      { label: "Marketing automation", href: "/automation", icon: "Workflow", permission: "automations.manage", keywords: "workflows sequences" },
     ],
   },
   {
@@ -39,7 +29,7 @@ export const NAV: NavGroup[] = [
       { label: "Conversations", href: "/conversations", icon: "MessagesSquare", permission: "conversations.view", keywords: "inbox sms email" },
       { label: "Appointments", href: "/appointments", icon: "CalendarDays", permission: "appointments.view", keywords: "water test calendar" },
       { label: "Estimates", href: "/soon/estimates", icon: "FileText", permission: "pipeline.view", phase: 4 },
-      { label: "Follow-up center", href: "/follow-up", icon: "Repeat", permission: "leads.view", keywords: "recommendations reactivation no-show" },
+      { label: "Follow-ups", href: "/follow-up", icon: "Repeat", permission: "leads.view", keywords: "recommendations reactivation no-show" },
     ],
   },
   {
@@ -50,6 +40,16 @@ export const NAV: NavGroup[] = [
       { label: "Installations", href: "/soon/installations", icon: "Wrench", permission: "customers.view", phase: 4 },
       { label: "Products and inventory", href: "/soon/products", icon: "Package", permission: "customers.view", phase: 4 },
       { label: "Service and maintenance", href: "/soon/service", icon: "ShieldCheck", permission: "customers.view", phase: 4 },
+    ],
+  },
+  {
+    label: "Marketing",
+    items: [
+      { label: "Marketing dashboard", href: "/soon/marketing", icon: "Megaphone", permission: "marketing.view", phase: 3 },
+      { label: "Lead attribution", href: "/soon/attribution", icon: "Route", permission: "marketing.view", phase: 3 },
+      { label: "Campaign performance", href: "/soon/campaigns", icon: "BarChart3", permission: "marketing.view", phase: 3 },
+      { label: "Creative library", href: "/soon/creatives", icon: "Image", permission: "marketing.view", phase: 3 },
+      { label: "Automations", href: "/automation", icon: "Workflow", permission: "automations.manage", keywords: "workflows sequences" },
     ],
   },
   {

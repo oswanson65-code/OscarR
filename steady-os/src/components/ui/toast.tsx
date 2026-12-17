@@ -21,10 +21,10 @@ export function Toaster() {
     return () => window.removeEventListener("steady:toast", on);
   }, []);
   return (
-    <div aria-live="polite" className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2">
+    <div aria-live="polite" className="fixed bottom-20 right-4 z-[60] flex flex-col gap-2 md:bottom-4">
       {items.map((t) => (
         <div key={t.id} role={t.tone === "error" ? "alert" : "status"}
-          className={cn("rounded-md border bg-surface px-3 py-2 text-[13px] shadow-lg", t.tone === "error" ? "border-danger/40 text-danger" : "")}>
+          className={cn("rounded-xl border bg-surface px-4 py-2.5 text-[13.5px] font-medium shadow-pop", t.tone === "error" ? "border-danger/40 text-danger" : "")}>
           {t.text}
         </div>
       ))}

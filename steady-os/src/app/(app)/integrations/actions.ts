@@ -26,7 +26,7 @@ export async function connectWithPrivateToken(form: FormData) {
   const ghlLocationId = z.string().trim().regex(/^[A-Za-z0-9]{10,40}$/, "Enter the GoHighLevel location ID").parse(form.get("ghlLocationId"));
   const connId = await withSystem(async (tx) => {
     const [taken] = await tx`select 1 from locations where ghl_location_id = ${ghlLocationId} and id <> ${ctx.location.id}`;
-    if (taken) throw new Error("That GoHighLevel location is already mapped to another Steady OS location.");
+    if (taken) throw new Error("That GoHighLevel location is already mapped to another Steady CRM location.");
     await tx`update locations set ghl_location_id = ${ghlLocationId} where id = ${ctx.location.id}`;
     const [c] = await tx<{ id: string }[]>`
       insert into integration_connections (organization_id, location_id, provider, status, auth_type, external_account_id, connected_by, connected_at)
