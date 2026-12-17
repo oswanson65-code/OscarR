@@ -11,6 +11,8 @@ import { TASK_KINDS, type TaskKind } from "@/lib/actions/scoring";
 import { FOLLOW_UP_KINDS, followUpRecommendations, loadReach, type FollowUpKind } from "@/lib/followup/recommend";
 import { canMessage } from "@/lib/followup/compliance";
 import { createApproval } from "@/lib/ai/approvals";
+import { PLAYBOOK_BY_ID, isPlaybookId } from "@/lib/workflows/playbooks";
+import { checkEnrollment } from "@/lib/workflows/enroll";
 
 /**
  * The allow-list of tools Steady AI may call. Each tool:
@@ -486,6 +488,57 @@ const tools: AiTool[] = [
         payload: { contactId: i.contact_id ?? null, title: i.title, action: i.action, dueAt: i.due_at ?? null },
       });
       return { data: { queued_for_approval: true, approval_id: approvalId, href: "/approvals" }, summary: `Proposed a task: ${i.title}`, approvalId };
+    },
+  },
+  {
+    name: "list_workflows",
+    description:
+      "The company's GoHighLevel workflows (follow-up sequences), each with its playbook (new lead, reminders, no-show, estimate follow-up, reviews, nurture and so on), whether it is published or still a draft, whether contacts can be added to it from Steady OS, and how many contacts Steady OS has in it now. Use before proposing a workflow enrollment.",
+    permissions: ["conversations.reply", "automations.manage"],
+    kind: "read",
+    schema: z.object({ include_drafts: z.boolean().default(true) }),
+    async run(i, { tx, ctx }) {
+      const rows = await tx<Any[]>`
+        select w.id, w.name, w.status, l.playbook,
+          (select count(*)::int from workflow_enrollments e where e.workflow_id = w.id and e.status in ('queued', 'enrolled')) as active
+        from ghl_workflows w left join workflow_playbook_links l on l.workflow_id = w.id
+        where w.location_id = ${ctx.location.id} and w.removed_at is null and (${i.include_drafts} or w.status = 'published')
+        order by w.name`;
+      return {
+        data: rows.map((r) => {
+          const pb = isPlaybookId(r.playbook) ? PLAYBOOK_BY_ID[r.playbook] : null;
+          return {
+            workflow_id: r.id, name: r.name, status: r.status, playbook: pb?.name ?? "Not mapped", can_add_contacts: r.status === "published" && (pb ? pb.enrollable : true),
+            contacts_in_it_now: r.active, href: "/workflows",
+          };
+        }),
+        summary: `${rows.length} GoHighLevel workflows`,
+        count: rows.length,
+      };
+    },
+  },
+  {
+    name: "propose_workflow_enrollment",
+    description:
+      "Proposes adding a contact to a published GoHighLevel workflow (for example estimate follow-up, no-show recovery, reactivation or long-term nurture). GoHighLevel then sends that workflow's messages. Nothing happens until a person approves it. Refused if the customer opted out or revoked consent, is already in that workflow or another one for the same playbook, was added in the last 30 days, or the workflow is a draft.",
+    permissions: ["conversations.reply"],
+    kind: "propose",
+    schema: z.object({
+      contact_id: z.string().uuid(),
+      workflow_id: z.string().uuid().describe("From list_workflows"),
+      reason: z.string().trim().max(300).describe("Why this workflow for this customer, shown to the approver"),
+    }),
+    async run(i, { tx, ctx, threadId }) {
+      const [c] = await tx<Any[]>`select id, full_name, email::text, phone from contacts where id = ${i.contact_id}`;
+      if (!c) return { data: { error: "Contact not found or not visible to you." }, summary: "Contact not found" };
+      const check = await checkEnrollment(tx, c.id, i.workflow_id);
+      if (!check.ok) return { data: { not_queued: true, reason: check.reason }, summary: `Not queued: ${check.reason}` };
+      const approvalId = await createApproval(tx, ctx, {
+        kind: "enroll_workflow", source: "steady_ai", threadId, contactId: c.id,
+        title: `Add ${name(c)} to "${check.workflowName}"`, summary: i.reason,
+        payload: { contactId: c.id, workflowId: i.workflow_id, workflowName: check.workflowName },
+      });
+      return { data: { queued_for_approval: true, approval_id: approvalId, href: "/approvals" }, summary: `Proposed adding ${name(c)} to ${check.workflowName}`, approvalId };
     },
   },
 ];

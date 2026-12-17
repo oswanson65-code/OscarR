@@ -8,6 +8,8 @@ import type { ScoreFactor } from "@/lib/scoring/lead-score";
 import { Badge, Card, CardBody, CardHeader, CardTitle, PageHeader } from "@/components/ui/basic";
 import { displayName, inTz, money } from "@/lib/server/format";
 import { NoteBox } from "../../conversations/client";
+import { EnrollForm, RemoveEnrollmentButton } from "../../workflows/client";
+import { PLAYBOOK_BY_ID, isPlaybookId } from "@/lib/workflows/playbooks";
 
 type Event = { at: Date; kind: string; title: string; detail: string | null };
 
@@ -48,7 +50,13 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
     const [score] = await tx<{ score: number; factors: ScoreFactor[]; computed_at: Date; override_score: number | null; override_reason: string | null; overridden_by_name: string | null }[]>`
       select ls.score, ls.factors, ls.computed_at, ls.override_score, ls.override_reason, coalesce(p.full_name, p.email) as overridden_by_name
       from lead_scores ls left join profiles p on p.id = ls.overridden_by where ls.contact_id = ${id}`;
-    return { c, attr, consent, opps, events, score };
+    const enrollments = await tx<{ id: string; status: string; name: string; created_at: Date; reason: string | null }[]>`
+      select e.id, e.status, w.name, e.created_at, coalesce(e.error, e.remove_reason) as reason from workflow_enrollments e join ghl_workflows w on w.id = e.workflow_id
+      where e.contact_id = ${id} order by e.created_at desc limit 10`;
+    const workflows = await tx<{ id: string; name: string; playbook: string | null }[]>`
+      select w.id, w.name, l.playbook from ghl_workflows w left join workflow_playbook_links l on l.workflow_id = w.id
+      where w.location_id = ${ctx.location.id} and w.removed_at is null and w.status = 'published' order by w.name`;
+    return { c, attr, consent, opps, events, score, enrollments, workflows };
   });
   if (!data) notFound();
   const { c } = data;
@@ -115,6 +123,21 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           <Card><CardHeader><CardTitle>Consent</CardTitle></CardHeader><CardBody className="space-y-1 text-[13px]">
             {data.consent.length === 0 ? <div className="text-muted">No consent records. Treat as unknown: do not send automated texts.</div> :
               data.consent.map((r, i) => <div key={i} className="flex justify-between"><span>{r.channel}: {r.status}</span><span className="text-muted">{r.method}</span></div>)}
+          </CardBody></Card>
+          <Card><CardHeader><CardTitle>GoHighLevel workflows</CardTitle></CardHeader><CardBody className="space-y-2 text-[13px]">
+            {data.enrollments.length === 0 && <div className="text-muted">Not added to any workflow from Steady OS. Workflows GoHighLevel starts on its own show in GoHighLevel.</div>}
+            {data.enrollments.map((e) => (
+              <div key={e.id} className="flex items-start justify-between gap-2">
+                <div className="min-w-0"><div>{e.name}</div>
+                  <div className="text-[12px] text-muted">{({ queued: "Waiting to start", enrolled: "In workflow", removing: "Removing", removed: "Removed", failed: "Failed", demo: "Demo, not sent" } as Record<string, string>)[e.status] ?? e.status} · {inTz(e.created_at, tz, { month: "short", day: "numeric" })}{e.reason ? ` · ${e.reason}` : ""}</div></div>
+                {(e.status === "queued" || e.status === "enrolled") && ctx.permissions.has("conversations.reply") && <RemoveEnrollmentButton enrollmentId={e.id} />}
+              </div>
+            ))}
+            {ctx.permissions.has("conversations.reply") && !c.dnd && (
+              <EnrollForm contactId={c.id} workflows={data.workflows
+                .filter((w) => !isPlaybookId(w.playbook) || PLAYBOOK_BY_ID[w.playbook].enrollable)
+                .map((w) => ({ id: w.id, label: isPlaybookId(w.playbook) ? `${PLAYBOOK_BY_ID[w.playbook].name}: ${w.name}` : w.name }))} />
+            )}
           </CardBody></Card>
           <Card><CardBody><NoteBox contactId={c.id} /></CardBody></Card>
           <p className="text-[12px] text-muted">Water tests, equipment, estimates, invoices and memberships join this profile in Phase 4.</p>

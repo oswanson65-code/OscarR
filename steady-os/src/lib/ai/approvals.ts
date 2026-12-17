@@ -6,6 +6,7 @@ import type { AppContext } from "@/lib/auth/context";
 import type { Permission } from "@/lib/auth/permissions";
 import { canMessage, nextSendTime } from "@/lib/followup/compliance";
 import { loadReach } from "@/lib/followup/recommend";
+import { checkEnrollment, createEnrollment, EnrollError } from "@/lib/workflows/enroll";
 
 /**
  * Approval workflow. Steady AI and automations never act directly: they create an approval request, and only a
@@ -17,6 +18,7 @@ export const APPROVAL_KINDS = {
   move_opportunity: { label: "Move an opportunity", permission: "pipeline.edit" as Permission },
   add_note: { label: "Add an internal note", permission: "customers.view" as Permission },
   create_task: { label: "Create a follow-up task", permission: "actions.view" as Permission },
+  enroll_workflow: { label: "Add to a GoHighLevel workflow", permission: "conversations.reply" as Permission },
 } as const;
 export type ApprovalKind = keyof typeof APPROVAL_KINDS;
 
@@ -35,6 +37,7 @@ export const payloadSchemas = {
     action: z.string().trim().min(1).max(500),
     dueAt: z.string().datetime({ offset: true }).nullable(),
   }),
+  enroll_workflow: z.object({ contactId: z.string().uuid(), workflowId: z.string().uuid(), workflowName: z.string().max(300) }),
 } as const;
 
 export type NewApproval = {
@@ -209,7 +212,31 @@ const createTask: Executor<"create_task"> = async (tx, ctx, p, meta) => {
   return { status: "executed", message: "Approved. Task added to your action center.", result: { taskId: t.id }, jobs: [] };
 };
 
+const enrollWorkflow: Executor<"enroll_workflow"> = async (tx, ctx, p, meta) => {
+  // Checked as the approving user (they must be able to see the contact), then recorded by the system.
+  const check = await checkEnrollment(tx, p.contactId, p.workflowId);
+  if (!check.ok) throw new ApprovalError(`Not added: ${check.reason}`);
+  try {
+    const r = await createEnrollment({
+      contactId: p.contactId, workflowId: p.workflowId, source: meta.source === "automation" ? "automation" : "steady_ai",
+      requestedBy: ctx.userId, approvalId: meta.approvalId,
+    });
+    const scheduled = r.runAfter.getTime() > Date.now() + 60_000;
+    return {
+      status: scheduled && !r.demo ? "scheduled" : "executed",
+      message: r.demo ? "Approved. Demo location, so nothing was sent to GoHighLevel."
+        : scheduled ? `Approved. It is quiet hours, so the contact joins "${p.workflowName}" in the morning.` : `Approved. Adding the contact to "${p.workflowName}" in GoHighLevel.`,
+      result: { enrollmentId: r.id, runAfter: r.runAfter.toISOString() },
+      jobs: [],
+    };
+  } catch (e) {
+    if (e instanceof EnrollError) throw new ApprovalError(`Not added: ${e.message}`);
+    throw e;
+  }
+};
+
 const EXECUTE: { [K in ApprovalKind]: Executor<K> } = {
+  enroll_workflow: enrollWorkflow,
   send_message: sendMessage,
   move_opportunity: moveOpportunity,
   add_note: addNote,

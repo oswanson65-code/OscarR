@@ -16,6 +16,9 @@ export const GHL_SCOPES = [
   "conversations/message.write",
   "users.readonly",
   "locations.readonly",
+  // Read the workflow list so Steady OS can map workflows to playbooks. Adding contacts to a workflow uses contacts.write.
+  // Add this scope to the app in the developer portal BEFORE reconnecting, or the install fails.
+  "workflows.readonly",
 ] as const;
 // Not requested: oauth.readonly / oauth.write. The developer portal doesn't offer them for sub-account apps, and asking
 // for them makes the install fail. An agency install's Company token can mint the sub-account token without them

@@ -63,7 +63,9 @@ Steady OS uses GoHighLevel API v2. Two ways to connect, both from **Integrations
    the older `/api/integrations/ghl/callback` path still works for existing installs.)
 3. Scopes: contacts.readonly, contacts.write, opportunities.readonly, opportunities.write, calendars.readonly,
    calendars/events.readonly, calendars/events.write, conversations.readonly, conversations.write,
-   conversations/message.readonly, conversations/message.write, users.readonly, locations.readonly.
+   conversations/message.readonly, conversations/message.write, users.readonly, locations.readonly, workflows.readonly.
+   (workflows.readonly lets Steady OS read the workflow list. Add it in the portal before reconnecting: an install
+   that asks for a scope the app does not have fails.)
    When an agency user installs the app, GoHighLevel returns an agency (Company) token. Steady OS uses it to find the
    sub-account the app was installed on and mint that sub-account's token. This needs no extra scopes. Don't add
    oauth.readonly or oauth.write to the authorize request: the portal doesn't offer them for sub-account apps, and the
@@ -117,6 +119,24 @@ How it works:
 - Marketing automations start in **test mode**, which only records what would have been proposed. In live mode they
   create approvals, never direct sends. Tick "handled in GoHighLevel" for any sequence a GoHighLevel workflow already
   runs, so customers do not get duplicates.
+
+### GoHighLevel workflows (the Workflows page)
+
+- GoHighLevel keeps the follow-up sequences (wording, waits, branches) and sends the messages. Steady OS reads the
+  workflow list nightly and on "Refresh from GoHighLevel", and maps each workflow to a follow-up journey ("playbook",
+  `src/lib/workflows/playbooks.ts`). The first mapping is suggested from the workflow name; change it with the menu
+  on each row. HighLevel's API returns names and published/draft status only, not workflow steps.
+- Draft workflows do not run. The page says how many are drafts; publish them in GoHighLevel.
+- When a **published** workflow covers a journey that a Steady OS automation also handles (new lead, reminders,
+  no-show, no reply, estimate, reactivation), that automation is switched off and marked "handled in GoHighLevel",
+  so customers never get both. If the workflow is unpublished or unmapped, the automation is released again (still off).
+- Contacts can be added to a published workflow from their profile, by Steady AI (after approval) or by an automation
+  set to "Add the contact to a GoHighLevel workflow" (test mode first, then approvals). Every path refuses: opted-out
+  or consent-revoked contacts, contacts not yet in GoHighLevel, draft or deleted workflows, workflows that start from
+  their own trigger (missed call, opt-outs, alerts), a contact already in that workflow or another one for the same
+  journey, a repeat within 30 days, and sales sequences once the deal is won or lost. Adds wait out quiet hours.
+- Steady OS takes contacts it added back out of a workflow when they opt out or revoke consent, and out of sales
+  sequences when the deal is won or lost (checked after every sync and nightly).
 
 ## 6. Background work and plans
 

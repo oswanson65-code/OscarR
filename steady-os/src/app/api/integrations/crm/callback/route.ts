@@ -73,5 +73,6 @@ export async function GET(req: NextRequest) {
   await logActivity(result, "info", "Connected to GoHighLevel");
   await withUser(ctx.userId, (tx) => tx`select write_audit(${st.location_id}, 'integration.connect', 'integration', 'gohighlevel', null, ${tx.json({ ghlLocationId: tokens.locationId })}, null)`);
   await enqueue("ghl.import", { entity: "users", cursor: null, mode: "initial" }, { locationId: st.location_id, idempotencyKey: `initial:${result}:${Date.now()}` });
+  await enqueue("ghl.workflows.sync", {}, { locationId: st.location_id, idempotencyKey: `workflows:${result}:${Date.now()}` });
   return back("connected");
 }

@@ -6,6 +6,9 @@
 import type { FollowUpKind as FollowUpKindId } from "@/lib/followup/kinds";
 
 export type AutomationConfig = {
+  /** message: propose a Steady OS text or email. ghl_workflow: propose adding the contact to a GoHighLevel workflow, which then sends its own sequence. */
+  action: "message" | "ghl_workflow";
+  workflowId: string | null;
   channel: "auto" | "sms" | "email";
   template: string;
   subject: string;
@@ -21,7 +24,7 @@ export type AutomationTemplate = {
   defaults: AutomationConfig;
 };
 
-const base = { channel: "auto" as const, subject: "Following up from Steady Water Co.", delayMinutes: 0, maxPerRun: 20 };
+const base = { action: "message" as const, workflowId: null, channel: "auto" as const, subject: "Following up from Steady Water Co.", delayMinutes: 0, maxPerRun: 20 };
 
 export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
   {
@@ -73,7 +76,10 @@ export const TEMPLATE_BY_ID = Object.fromEntries(AUTOMATION_TEMPLATES.map((t) =>
 export function mergeConfig(id: FollowUpKindId, raw: unknown): AutomationConfig {
   const d = TEMPLATE_BY_ID[id].defaults;
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<AutomationConfig>;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   return {
+    action: r.action === "ghl_workflow" || r.action === "message" ? r.action : d.action,
+    workflowId: typeof r.workflowId === "string" && uuid.test(r.workflowId) ? r.workflowId : null,
     channel: r.channel === "sms" || r.channel === "email" || r.channel === "auto" ? r.channel : d.channel,
     template: typeof r.template === "string" && r.template.trim() ? r.template.slice(0, 1000) : d.template,
     subject: typeof r.subject === "string" && r.subject.trim() ? r.subject.slice(0, 200) : d.subject,

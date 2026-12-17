@@ -83,6 +83,7 @@ export function ApprovalCard({ a, canDecide }: { a: A; canDecide: boolean }) {
 
 function Details({ kind, p }: { kind: string; p: Record<string, unknown> }) {
   if (kind === "move_opportunity") return <p className="mt-2 text-sm">Move to stage <strong>{String(p.stageName)}</strong>. The change is written back to GoHighLevel.</p>;
+  if (kind === "enroll_workflow") return <p className="mt-2 text-sm">Add to the GoHighLevel workflow <strong>{String(p.workflowName)}</strong>. GoHighLevel sends that workflow&apos;s messages. Consent, opt-out and duplicate checks run again when you approve.</p>;
   if (kind === "add_note") return <p className="mt-2 whitespace-pre-wrap rounded-md bg-surface-muted p-2 text-sm">{String(p.body)}</p>;
   if (kind === "create_task") return (
     <div className="mt-2 text-sm">
