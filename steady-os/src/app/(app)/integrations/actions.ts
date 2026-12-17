@@ -39,6 +39,7 @@ export async function connectWithPrivateToken(form: FormData) {
   await logActivity(connId, "info", "Connected with a private integration token (no real-time webhooks)");
   await withUser(ctx.userId, (tx) => tx`select write_audit(${ctx.location.id}, 'integration.connect_private_token', 'integration', 'gohighlevel', null, null, null)`);
   await enqueue("ghl.import", { entity: "users", cursor: null, mode: "initial" }, { locationId: ctx.location.id, idempotencyKey: `initial-pit:${connId}:${Date.now()}` });
+  await enqueue("ghl.workflows.sync", {}, { locationId: ctx.location.id, idempotencyKey: `workflows-pit:${connId}:${Date.now()}` });
   revalidatePath("/integrations");
 }
 

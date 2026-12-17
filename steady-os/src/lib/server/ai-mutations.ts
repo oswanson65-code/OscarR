@@ -175,6 +175,8 @@ const automationPatch = z.object({
   mode: z.enum(["test", "live"]).optional(),
   handledInGhl: z.boolean().optional(),
   config: z.object({
+    action: z.enum(["message", "ghl_workflow"]).default("message"),
+    workflowId: z.string().uuid().nullable().default(null),
     channel: z.enum(["auto", "sms", "email"]),
     template: z.string().trim().min(1, "Write the message").max(1000),
     subject: z.string().trim().max(200),
@@ -193,9 +195,17 @@ export async function updateAutomation(automationId: string, patch: z.input<type
         select template, enabled, mode, config, handled_in_ghl, location_id from automations where id = ${id} for update`;
       if (!a) throw new AuthzError("Automation not found.");
       const handled = p.handledInGhl ?? a.handled_in_ghl;
-      const enabled = handled ? false : p.enabled ?? a.enabled;
-      const config = p.config ? mergeConfig(a.template, p.config) : a.config;
+      const config = p.config ? mergeConfig(a.template, p.config) : mergeConfig(a.template, a.config);
+      if (config.action === "ghl_workflow") {
+        if (!config.workflowId) throw new AuthzError("Choose the GoHighLevel workflow to add contacts to.");
+        const [w] = await tx<{ status: string }[]>`select status from ghl_workflows where id = ${config.workflowId} and location_id = ${a.location_id} and removed_at is null`;
+        if (!w) throw new AuthzError("That workflow is not in this location's GoHighLevel account.");
+      }
+      // "Handled in GoHighLevel" blocks Steady OS messages. Adding contacts to a workflow is the workflow's own start, so it may run.
+      const enabled = handled && config.action === "message" ? false : p.enabled ?? a.enabled;
+      const handledSource = p.handledInGhl === undefined ? undefined : p.handledInGhl ? "manual" : null;
       await tx`update automations set enabled = ${enabled}, mode = ${p.mode ?? a.mode}, handled_in_ghl = ${handled},
+        handled_source = ${handledSource === undefined ? tx`handled_source` : handledSource},
         config = ${tx.json(config as never)}, updated_by = ${ctx.userId} where id = ${id}`;
       await tx`select write_audit(${a.location_id}, 'automation.update', 'automation', ${id},
         ${tx.json({ enabled: a.enabled, mode: a.mode, handledInGhl: a.handled_in_ghl })}, ${tx.json({ enabled, mode: p.mode ?? a.mode, handledInGhl: handled, configChanged: !!p.config })}, null)`;

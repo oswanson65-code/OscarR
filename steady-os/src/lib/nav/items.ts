@@ -49,7 +49,8 @@ export const NAV: NavGroup[] = [
       { label: "Lead attribution", href: "/soon/attribution", icon: "Route", permission: "marketing.view", phase: 3 },
       { label: "Campaign performance", href: "/soon/campaigns", icon: "BarChart3", permission: "marketing.view", phase: 3 },
       { label: "Creative library", href: "/soon/creatives", icon: "Image", permission: "marketing.view", phase: 3 },
-      { label: "Automations", href: "/automation", icon: "Workflow", permission: "automations.manage", keywords: "workflows sequences" },
+      { label: "Automations", href: "/automation", icon: "Workflow", permission: "automations.manage", keywords: "rules follow-up sequences" },
+      { label: "Workflows", href: "/workflows", icon: "GitBranch", permission: "automations.manage", keywords: "gohighlevel ghl workflows sequences playbooks nurture reminders" },
     ],
   },
   {

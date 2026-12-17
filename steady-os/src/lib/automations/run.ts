@@ -5,13 +5,14 @@ import { followUpRecommendations, loadReach, type Recommendation } from "@/lib/f
 import { createSystemApproval } from "@/lib/ai/approvals";
 import { AUTOMATION_TEMPLATES, TEMPLATE_BY_ID, mergeConfig, type AutomationConfig } from "@/lib/automations/templates";
 import type { FollowUpKind } from "@/lib/followup/kinds";
+import { checkEnrollment } from "@/lib/workflows/enroll";
 
 type AutomationRow = {
   id: string; location_id: string; organization_id: string; template: FollowUpKind; enabled: boolean; mode: "test" | "live";
   config: unknown; handled_in_ghl: boolean; last_run_at: Date | null;
 };
 
-export type Preview = { contactId: string; name: string; channel: Channel; body: string; outcome: "would_create" | "skipped"; reason: string };
+export type Preview = { contactId: string; name: string; channel: Channel; body: string; outcome: "would_create" | "skipped"; reason: string; workflow?: boolean };
 
 /** Builds the proposal for one recommendation under an automation's settings, applying every guardrail. */
 export function proposalFor(rec: Recommendation, cfg: AutomationConfig, reach: Parameters<typeof canMessage>[0], tz: string, now = new Date()) {
@@ -33,7 +34,7 @@ export async function runAutomations(locationId: string, opts: { force?: boolean
   return withSystem(async (tx) => {
     const autos = await tx<AutomationRow[]>`
       select id, location_id, organization_id, template, enabled, mode, config, handled_in_ghl, last_run_at from automations
-      where location_id = ${locationId} and enabled and not handled_in_ghl
+      where location_id = ${locationId} and enabled and (not handled_in_ghl or config->>'action' = 'ghl_workflow')
         and (${!!opts.force} or last_run_at is null or last_run_at < ${now}::timestamptz - interval '5 minutes')
       for update skip locked`;
     if (autos.length === 0) return { ran: 0, created: 0 };
@@ -60,6 +61,7 @@ async function runOne(tx: Tx, a: AutomationRow, tz: string, now: Date) {
   const done = new Set((await tx<{ dedupe_key: string }[]>`
     select dedupe_key from automation_runs where automation_id = ${a.id} and mode = ${a.mode} and dedupe_key = any(${recs.map((r) => r.dedupe)})`).map((r) => r.dedupe_key));
   recs = recs.filter((r) => !done.has(r.dedupe)).slice(0, cfg.maxPerRun);
+  if (cfg.action === "ghl_workflow") return runEnrollments(tx, a, cfg, recs);
   const reach = await loadReach(tx, recs.map((r) => r.contactId));
 
   let created = 0;
@@ -82,17 +84,47 @@ async function runOne(tx: Tx, a: AutomationRow, tz: string, now: Date) {
     await logRun(tx, a, rec, "approval_created", rec.reason, approvalId);
     created++;
   }
-  if (created > 0) {
-    // Let the people who can approve know there is something waiting.
-    await tx`
+  if (created > 0) await notifyApprovers(tx, a, created);
+  return created;
+}
+
+/** The "add to a GoHighLevel workflow" form of an automation: same conditions, dedupe and test mode, but each match becomes an enrollment request. */
+async function runEnrollments(tx: Tx, a: AutomationRow, cfg: AutomationConfig, recs: Recommendation[]) {
+  const [w] = cfg.workflowId ? await tx<{ id: string; name: string }[]>`select id, name from ghl_workflows where id = ${cfg.workflowId}` : [];
+  if (!w) return 0;
+  let created = 0;
+  for (const rec of recs) {
+    const check = await checkEnrollment(tx, rec.contactId, w.id);
+    if (!check.ok) {
+      await logRun(tx, a, rec, "skipped", check.reason, null);
+      continue;
+    }
+    if (a.mode === "test") {
+      await logRun(tx, a, rec, "would_create", `Would propose adding to "${w.name}"`, null);
+      continue;
+    }
+    const approvalId = await createSystemApproval(tx, { id: a.location_id, organizationId: a.organization_id }, {
+      kind: "enroll_workflow", source: "automation", automationId: a.id, contactId: rec.contactId,
+      title: `${TEMPLATE_BY_ID[a.template].name}: add ${rec.name} to "${w.name}"`,
+      summary: rec.reason,
+      payload: { contactId: rec.contactId, workflowId: w.id, workflowName: w.name },
+    });
+    await logRun(tx, a, rec, "approval_created", rec.reason, approvalId);
+    created++;
+  }
+  if (created > 0) await notifyApprovers(tx, a, created);
+  return created;
+}
+
+async function notifyApprovers(tx: Tx, a: AutomationRow, created: number) {
+  // Let the people who can approve know there is something waiting.
+  await tx`
       insert into notifications (profile_id, location_id, kind, title, body, link)
       select distinct m.profile_id, ${a.location_id}::uuid, 'approval', ${`${created} follow-up${created === 1 ? "" : "s"} waiting for approval`},
         ${TEMPLATE_BY_ID[a.template].name}, '/approvals'
       from memberships m join locations l on l.organization_id = m.organization_id
       join role_permissions rp on rp.role = m.role and rp.permission = 'automations.manage'
       where l.id = ${a.location_id} and m.active and (m.location_id is null or m.location_id = l.id)`;
-  }
-  return created;
 }
 
 async function logRun(tx: Tx, a: AutomationRow, rec: Recommendation, outcome: string, reason: string, approvalId: string | null) {
@@ -105,6 +137,15 @@ async function logRun(tx: Tx, a: AutomationRow, rec: Recommendation, outcome: st
 export async function previewAutomation(tx: Tx, locationId: string, template: FollowUpKind, rawConfig: unknown, tz: string): Promise<Preview[]> {
   const cfg = mergeConfig(template, rawConfig);
   const recs = (await followUpRecommendations(tx, locationId, { kinds: [template], limit: cfg.maxPerRun }));
+  if (cfg.action === "ghl_workflow") {
+    const [w] = cfg.workflowId ? await tx<{ id: string; name: string }[]>`select id, name from ghl_workflows where id = ${cfg.workflowId}` : [];
+    const out: Preview[] = [];
+    for (const rec of recs) {
+      const check = w ? await checkEnrollment(tx, rec.contactId, w.id) : { ok: false as const, reason: "No workflow chosen." };
+      out.push({ contactId: rec.contactId, name: rec.name, channel: "sms", body: `Add to "${w?.name}"`, workflow: true, outcome: check.ok ? "would_create" : "skipped", reason: check.ok ? rec.reason : check.reason });
+    }
+    return out;
+  }
   const reach = await loadReach(tx, recs.map((r) => r.contactId));
   return recs.map((rec) => {
     const p = proposalFor(rec, cfg, reach.get(rec.contactId)!, tz);

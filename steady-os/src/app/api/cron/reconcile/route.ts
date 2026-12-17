@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
     select location_id from integration_connections where provider = 'gohighlevel' and status = 'connected' and location_id is not null`);
   for (const c of conns) {
     await enqueue("ghl.import", { entity: "users", cursor: null, mode: "reconcile" }, { locationId: c.location_id, idempotencyKey: `reconcile:${c.location_id}:${day}` });
+    await enqueue("ghl.workflows.sync", {}, { locationId: c.location_id, idempotencyKey: `workflows:${c.location_id}:${day}` });
   }
   const locs = await withSystem((tx) => tx<{ id: string }[]>`select id from locations`);
   for (const l of locs) {

@@ -1,13 +1,13 @@
 import {
   BadgeCheck, BarChart3, BookOpen, CalendarDays, DollarSign, Droplets, FileBarChart, FileText, IdCard, Image, KanbanSquare,
   LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Package, Plug, Receipt, Repeat, Route, Settings, ShieldCheck,
-  Sparkles, TrendingUp, UserPlus, Users, Workflow, Wrench, Circle, type LucideIcon,
+  Sparkles, TrendingUp, UserPlus, Users, Workflow, Wrench, GitBranch, Circle, type LucideIcon,
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
   BadgeCheck, BarChart3, BookOpen, CalendarDays, DollarSign, Droplets, FileBarChart, FileText, IdCard, Image, KanbanSquare,
   LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Package, Plug, Receipt, Repeat, Route, Settings, ShieldCheck,
-  Sparkles, TrendingUp, UserPlus, Users, Workflow, Wrench,
+  Sparkles, TrendingUp, UserPlus, Users, Workflow, Wrench, GitBranch,
 };
 
 export function NavIcon({ name, className }: { name: string; className?: string }) {

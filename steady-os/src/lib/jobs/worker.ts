@@ -6,6 +6,8 @@ import { recomputeLeadScores } from "@/lib/scoring/recompute";
 import { runAutomations } from "@/lib/automations/run";
 import { GhlApiError, NotConnectedError } from "@/lib/ghl/client";
 import { withSystem } from "@/lib/db";
+import { syncWorkflows } from "@/lib/workflows/sync";
+import { enforceEnrollmentStops, runEnrollment, runRemoval } from "@/lib/workflows/enroll";
 
 type Handler = (job: JobRow) => Promise<unknown>;
 
@@ -16,8 +18,13 @@ export const handlers: Record<string, Handler> = {
   "ghl.push.contact": (j) => pushNewContact(String(j.payload.contactId)),
   "ghl.send.message": (j) => sendMessage(String(j.payload.messageId)),
   "ghl.push.contact_assignment": (j) => pushContactAssignment(String(j.payload.contactId)),
+  "ghl.workflows.sync": (j) => syncWorkflows(j.location_id!),
+  "ghl.workflow.enroll": (j) => runEnrollment(String(j.payload.enrollmentId)),
+  "ghl.workflow.remove": (j) => runRemoval(String(j.payload.enrollmentId)),
   // Data changed: refresh lead scores first (the action center uses them), then the action list, then automations.
   "actions.recompute": async (j) => {
+    // Opt-outs and closed deals end workflow enrollments first, before anything new is proposed.
+    await enforceEnrollmentStops(j.location_id!);
     await recomputeLeadScores(j.location_id!);
     await recomputeActions(j.location_id!);
     await runAutomations(j.location_id!);
@@ -61,6 +68,9 @@ async function notifyFailure(job: JobRow, msg: string) {
     }
     if (job.type === "ghl.send.message") {
       await tx`update messages set status = 'failed' where id = ${String(job.payload.messageId)}`;
+    }
+    if (job.type === "ghl.workflow.enroll") {
+      await tx`update workflow_enrollments set status = 'failed', error = ${msg.slice(0, 500)} where id = ${String(job.payload.enrollmentId)} and status = 'queued'`;
     }
     if (job.type === "ghl.push.contact") {
       await tx`update contacts set sync_state = 'push_failed' where id = ${String(job.payload.contactId)}`;

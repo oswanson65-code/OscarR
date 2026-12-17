@@ -10,6 +10,9 @@
  */
 import postgres from "postgres";
 import { recomputeActions } from "@/lib/actions/engine";
+import { withSystem } from "@/lib/db";
+import { ensureAutomations } from "@/lib/automations/run";
+import { storeWorkflows } from "@/lib/workflows/sync";
 import { ROLES, ROLE_LABELS } from "@/lib/auth/permissions";
 
 const url = process.env.DATABASE_URL ?? "";
@@ -186,6 +189,17 @@ async function main() {
   });
   const locId = (globalThis as { __demoLoc?: string }).__demoLoc!;
   await recomputeActions(locId);
+  // Sample GoHighLevel workflow list (demo only: names and status, nothing is sent from the demo location).
+  await withSystem(async (tx) => {
+    const [l] = await tx<{ organization_id: string }[]>`select organization_id from locations where id = ${locId}`;
+    await ensureAutomations(tx, { id: locId, organizationId: l.organization_id });
+    const wf = (id: string, name: string, status = "published") => ({ id: `demo-wf-${id}`, name, status, version: 1 });
+    await storeWorkflows(tx, locId, [
+      wf("1", "Demo | New website lead follow-up"), wf("2", "Demo | Water test confirmation and reminders"), wf("3", "Demo | Appointment no show", "draft"),
+      wf("4", "Demo | Quoted tag estimate follow-up"), wf("5", "Demo | Stop quote follow-up on won or lost"), wf("6", "Demo | Review request"),
+      wf("7", "Demo | Long-term nurture", "draft"), wf("8", "Demo | Missed inbound call alert"), wf("9", "Demo | Database reactivation campaign", "draft"),
+    ]);
+  });
   console.log("Action center computed. Dev users: <role>@demo.steady.test (pick one on the localhost sign-in page).");
 }
 
