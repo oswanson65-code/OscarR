@@ -23,6 +23,9 @@ const schema = z.object({
   GHL_API_BASE: z.string().url().default("https://services.leadconnectorhq.com"),
   GHL_AUTH_BASE: z.string().url().default("https://marketplace.gohighlevel.com"),
   AUTH_MODE: z.enum(["supabase", "dev"]).default("supabase"),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  STEADY_AI_MODEL: z.string().default("claude-opus-5-5"),
+  STEADY_AI_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
 });
 
 export type Env = z.infer<typeof schema>;

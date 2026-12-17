@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePage } from "@/lib/auth/context";
 import { withUser } from "@/lib/db";
+import { ScoreBadge } from "@/components/scoring/score-badge";
+import { ScoreOverride } from "@/components/scoring/client";
+import type { ScoreFactor } from "@/lib/scoring/lead-score";
 import { Badge, Card, CardBody, CardHeader, CardTitle, PageHeader } from "@/components/ui/basic";
 import { displayName, inTz, money } from "@/lib/server/format";
 import { NoteBox } from "../../conversations/client";
@@ -42,7 +45,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
       union all
       select r.recorded_at, 'consent', 'Consent ' || r.status || ' (' || r.channel || ')', r.method from consent_records r where r.contact_id = ${id}
       order by at desc limit 300`;
-    return { c, attr, consent, opps, events };
+    const [score] = await tx<{ score: number; factors: ScoreFactor[]; computed_at: Date; override_score: number | null; override_reason: string | null; overridden_by_name: string | null }[]>`
+      select ls.score, ls.factors, ls.computed_at, ls.override_score, ls.override_reason, coalesce(p.full_name, p.email) as overridden_by_name
+      from lead_scores ls left join profiles p on p.id = ls.overridden_by where ls.contact_id = ${id}`;
+    return { c, attr, consent, opps, events, score };
   });
   if (!data) notFound();
   const { c } = data;
@@ -74,6 +80,25 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             <div className="text-muted">{[c.address1, c.city, c.state, c.postal_code].filter(Boolean).join(", ") || "No address"}</div>
             {c.customer_concerns && <div className="pt-2"><span className="text-muted">Concerns: </span>{c.customer_concerns}</div>}
             {c.tags.length > 0 && <div className="flex flex-wrap gap-1 pt-2">{c.tags.map((t) => <Badge key={t}>{t}</Badge>)}</div>}
+          </CardBody></Card>
+          <Card><CardHeader><CardTitle>Lead score</CardTitle>{data.score && <ScoreBadge score={data.score.override_score ?? data.score.score} overridden={data.score.override_score != null} />}</CardHeader><CardBody className="space-y-2 text-[13px]">
+            {!data.score && <div className="text-muted">Not scored yet. Scores refresh after each sync, or from the Leads page.</div>}
+            {data.score && (
+              <>
+                {data.score.override_score != null && (
+                  <div className="rounded bg-surface-muted px-2 py-1.5 text-[12.5px]">
+                    Set by hand to {data.score.override_score}{data.score.overridden_by_name ? ` by ${data.score.overridden_by_name}` : ""}: {data.score.override_reason}. Calculated score: {data.score.score}.
+                  </div>
+                )}
+                <ul className="space-y-0.5">
+                  {data.score.factors.map((f) => (
+                    <li key={f.id} className="flex justify-between gap-2"><span>{f.label}</span><span className={f.points < 0 ? "tabular text-danger" : "tabular text-success"}>{f.points > 0 ? "+" : ""}{f.points}</span></li>
+                  ))}
+                </ul>
+                <div className="text-[11.5px] text-muted">Rules-based score from this contact&apos;s records. Updated {inTz(data.score.computed_at, tz, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</div>
+                {ctx.permissions.has("leads.edit") && <ScoreOverride contactId={c.id} overridden={data.score.override_score != null} current={data.score.override_score ?? data.score.score} />}
+              </>
+            )}
           </CardBody></Card>
           <Card><CardHeader><CardTitle>Lead source</CardTitle></CardHeader><CardBody className="space-y-1 text-[13px]">
             <div><span className="text-muted">Recorded source: </span>{c.source ?? "Unknown"}</div>

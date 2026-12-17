@@ -5,7 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useTheme } from "next-themes";
 import { DropdownMenu, Popover } from "radix-ui";
-import { Bell, ChevronsLeft, ChevronsRight, LogOut, Menu, Moon, Search, Sun, X, MapPin, Check } from "lucide-react";
+import { Bell, ChevronsLeft, ChevronsRight, LogOut, Menu, Moon, Search, Sun, X, MapPin, Check, Sparkles, Maximize2 } from "lucide-react";
+import { Chat } from "@/components/ai/chat";
 import type { NavGroup } from "@/lib/nav/items";
 import type { LocationSummary, Brand } from "@/lib/auth/context";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
@@ -24,6 +25,7 @@ type Props = {
   activeLocationId: string;
   brand: Brand;
   unread: number;
+  aiEnabled?: boolean;
   children: React.ReactNode;
 };
 
@@ -38,7 +40,8 @@ function subscribeSidebar(cb: () => void) {
 }
 const noopSubscribe = () => () => {};
 
-export function Shell({ nav, user, locations, activeLocationId, brand, unread, children }: Props) {
+export function Shell({ nav, user, locations, activeLocationId, brand, unread, aiEnabled = false, children }: Props) {
+  const [aiOpen, setAiOpen] = useState(false);
   const collapsed = useSyncExternalStore(subscribeSidebar, () => localStorage.getItem(SIDEBAR_KEY) === "collapsed", () => false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -154,6 +157,16 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, c
             <kbd className="ml-auto hidden rounded border px-1 text-[11px] sm:inline">⌘K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-1">
+            {aiEnabled && !pathname.startsWith("/ai") && (
+              <button
+                onClick={() => setAiOpen(true)}
+                className="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[13px] hover:bg-surface-muted"
+                aria-label="Ask Steady AI"
+              >
+                <Sparkles className="size-4 text-primary" />
+                <span className="hidden sm:inline">Ask Steady AI</span>
+              </button>
+            )}
             <ThemeToggle />
             <Notifications initialUnread={unread} />
             <UserMenu user={user} />
@@ -161,6 +174,26 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, c
         </header>
         <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-3 py-5 md:px-6">{children}</main>
       </div>
+      {aiOpen && (
+        <div className="fixed inset-0 z-40">
+          <div className="absolute inset-0 bg-black/30" onClick={() => setAiOpen(false)} />
+          <aside role="dialog" aria-label="Steady AI" className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l bg-surface shadow-xl">
+            <div className="flex items-center gap-2 border-b px-3 py-2">
+              <Sparkles className="size-4 text-primary" />
+              <span className="text-[14px] font-semibold">Steady AI</span>
+              <Link href="/ai" onClick={() => setAiOpen(false)} className="ml-auto rounded p-1.5 hover:bg-surface-muted" aria-label="Open full screen">
+                <Maximize2 className="size-4" />
+              </Link>
+              <button onClick={() => setAiOpen(false)} className="rounded p-1.5 hover:bg-surface-muted" aria-label="Close Steady AI">
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col p-3">
+              <Chat threadId={null} initial={[]} compact page={pathname} />
+            </div>
+          </aside>
+        </div>
+      )}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} nav={nav} />
       <Toaster />
     </div>

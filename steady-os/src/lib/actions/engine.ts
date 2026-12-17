@@ -156,6 +156,22 @@ export async function recomputeActions(locationId: string, now = new Date()) {
       });
     }
 
+    // 9. High-intent leads (lead score 70+) nobody has reached out to in the last 3 days.
+    for (const r of await tx<Any[]>`
+      select ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id, coalesce(ls.override_score, ls.score) as score,
+        (select max(sent_at) from messages m where m.contact_id = ct.id and m.direction = 'inbound') as last_inbound
+      from lead_scores ls join contacts ct on ct.id = ls.contact_id
+      where ls.location_id = ${locationId} and coalesce(ls.override_score, ls.score) >= 70 and ct.lifecycle = 'lead' and not ct.dnd
+        and not exists (select 1 from messages o where o.contact_id = ct.id and o.direction = 'outbound' and o.sent_at > ${now}::timestamptz - interval '3 days')
+        and not exists (select 1 from appointments a where a.contact_id = ct.id and a.status in ('booked', 'confirmed') and a.starts_at > ${now})`) {
+      c.push({
+        kind: "hot_lead", dedupe: `hot:${r.id}`, title: `Reach out to ${name(r)} (lead score ${r.score})`,
+        action: "They look ready to buy. Call, answer their questions, and offer the next open water test time.",
+        dueAt: r.last_inbound ? new Date(new Date(r.last_inbound).getTime() + 60 * 60_000) : now,
+        contactId: r.id, ownerGhlUserId: r.assigned_ghl_user_id, value: avg,
+      });
+    }
+
     const owners = new Map<string, string>();
     for (const g of await tx<{ ghl_id: string; profile_id: string }[]>`
       select ghl_id, profile_id from ghl_users where location_id = ${locationId} and profile_id is not null`) owners.set(g.ghl_id, g.profile_id);
@@ -178,7 +194,7 @@ export async function recomputeActions(locationId: string, now = new Date()) {
     }
     const resolved = await tx`
       update tasks set status = 'resolved', completed_at = ${now}
-      where location_id = ${locationId} and status in ('open', 'snoozed') and not (dedupe_key = any(${keys}))
+      where location_id = ${locationId} and status in ('open', 'snoozed') and kind <> 'custom' and not (dedupe_key = any(${keys}))
       returning id`;
     return { open: keys.length, resolved: resolved.length };
   });

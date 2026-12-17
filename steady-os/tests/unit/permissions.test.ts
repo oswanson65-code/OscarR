@@ -1,16 +1,21 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PERMISSIONS, ROLES, ROLE_PERMISSIONS, permissionsFor } from "@/lib/auth/permissions";
 
-const migration = readFileSync("supabase/migrations/20261217000001_core.sql", "utf8");
+// Every migration that seeds role_permissions; the database holds the union of their rows.
+const migrations = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort()
+  .map((f) => readFileSync(`supabase/migrations/${f}`, "utf8"));
 
 describe("role permission matrix", () => {
-  it("matches the role_permissions seed in the database migration exactly", () => {
+  it("matches the role_permissions seeds in the database migrations exactly", () => {
     for (const role of ROLES) {
-      const m = migration.match(new RegExp(`\\('${role}', array\\[([^\\]]*)\\]\\)`));
-      expect(m, `seed row for ${role}`).not.toBeNull();
-      const sqlPerms = m![1].split(",").map((s) => s.trim().replace(/'/g, "")).filter(Boolean).sort();
-      expect(sqlPerms).toEqual([...ROLE_PERMISSIONS[role]].sort());
+      const sqlPerms = new Set<string>();
+      for (const migration of migrations) {
+        const m = migration.match(new RegExp(`\\('${role}', array\\[([^\\]]*)\\]\\)`));
+        if (m) for (const s of m[1].split(",").map((x) => x.trim().replace(/'/g, "")).filter(Boolean)) sqlPerms.add(s);
+      }
+      expect(sqlPerms.size, `seed rows for ${role}`).toBeGreaterThan(0);
+      expect([...sqlPerms].sort()).toEqual([...ROLE_PERMISSIONS[role]].sort());
     }
   });
 

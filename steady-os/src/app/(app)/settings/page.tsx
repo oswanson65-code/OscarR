@@ -7,6 +7,8 @@ import { METRICS } from "@/lib/metrics/definitions";
 import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/basic";
 import { ago } from "@/lib/server/format";
 import { cn } from "@/lib/ui/cn";
+import { sanitizeWeights, SCORE_FACTORS } from "@/lib/scoring/lead-score";
+import { ScoringWeightsForm } from "./scoring-form";
 import { BrandForm, CalendarKindSelect, InviteForm, LocationForm, MembershipControls, RevokeInvite, StageSelect, TargetInput } from "./client";
 
 export const metadata = { title: "Settings" };
@@ -16,6 +18,7 @@ const TABS = [
   ["stages", "Pipeline stages"],
   ["calendars", "Calendars"],
   ["targets", "Targets"],
+  ["scoring", "Lead scoring"],
   ["users", "Users and roles"],
 ] as const;
 
@@ -51,6 +54,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           select metric_id, target::float from metric_targets where location_id = ${loc} and period = 'month'`).map((t) => [t.metric_id, t.target]));
         return { kind: "targets" as const, targets };
       }
+      case "scoring": {
+        const [cfg] = await tx<{ weights: Record<string, number> }[]>`select weights from lead_scoring_config where location_id = ${loc}`;
+        return { kind: "scoring" as const, weights: sanitizeWeights(cfg?.weights) };
+      }
       default: {
         if (!canUsers) return { kind: "users" as const, members: [], invites: [] };
         const members = await tx<{ id: string; profile_id: string; email: string; full_name: string | null; role: Role; active: boolean; location: string | null }[]>`
@@ -76,6 +83,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </Link>
         ))}
       </nav>
+
+      {data.kind === "scoring" && (
+        <Card>
+          <CardBody className="space-y-3">
+            <p className="text-sm text-muted">
+              Every lead gets a score from 0 to 100 built from these rules. Change how many points each rule adds or takes away (from -50 to 50).
+              Scores are recalculated when you save. The score never uses sensitive personal details or guesses about income.
+            </p>
+            <ScoringWeightsForm
+              factors={Object.entries(SCORE_FACTORS).map(([id, f]) => ({ id, label: f.label, standard: f.points }))}
+              weights={data.weights}
+            />
+          </CardBody>
+        </Card>
+      )}
 
       {data.kind === "general" && data.l && (
         <div className="grid gap-4 lg:grid-cols-2">

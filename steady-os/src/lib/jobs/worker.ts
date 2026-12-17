@@ -2,6 +2,8 @@ import "server-only";
 import { claim, complete, fail, type JobRow } from "@/lib/jobs/queue";
 import { importEntity, processWebhookEvent, pushContactAssignment, pushNewContact, pushOpportunity, sendMessage, type ImportEntity } from "@/lib/ghl/sync";
 import { recomputeActions } from "@/lib/actions/engine";
+import { recomputeLeadScores } from "@/lib/scoring/recompute";
+import { runAutomations } from "@/lib/automations/run";
 import { GhlApiError, NotConnectedError } from "@/lib/ghl/client";
 import { withSystem } from "@/lib/db";
 
@@ -14,7 +16,12 @@ export const handlers: Record<string, Handler> = {
   "ghl.push.contact": (j) => pushNewContact(String(j.payload.contactId)),
   "ghl.send.message": (j) => sendMessage(String(j.payload.messageId)),
   "ghl.push.contact_assignment": (j) => pushContactAssignment(String(j.payload.contactId)),
-  "actions.recompute": (j) => recomputeActions(j.location_id!),
+  // Data changed: refresh lead scores first (the action center uses them), then the action list, then automations.
+  "actions.recompute": async (j) => {
+    await recomputeLeadScores(j.location_id!);
+    await recomputeActions(j.location_id!);
+    await runAutomations(j.location_id!);
+  },
 };
 
 /** Runs ready jobs until the time budget is used. Called by Vercel Cron every minute and after webhooks. */

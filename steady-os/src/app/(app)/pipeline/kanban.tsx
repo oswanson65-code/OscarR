@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ScoreBadge } from "@/components/scoring/score-badge";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { DndContext, PointerSensor, KeyboardSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -16,7 +17,7 @@ export type Stage = { id: string; name: string; position: number; steady_stage: 
 export type Opp = {
   id: string; name: string | null; stage_id: string | null; value: number; status: string; source: string | null; next_action: string | null;
   next_action_due: Date | null; stage_entered_at: Date | null; sync_state: string; contact_id: string | null; full_name: string | null;
-  phone: string | null; email: string | null; owner_name: string | null; last_message_at: Date | null; appt: string | null;
+  phone: string | null; email: string | null; owner_name: string | null; last_message_at: Date | null; appt: string | null; score: number | null;
 };
 type Conv = { stage_id: string; entered: number; advanced: number; avg_days: number | null };
 
@@ -111,6 +112,7 @@ function Card({ opp, canEdit, onOpen, now }: { opp: Opp; canEdit: boolean; onOpe
       </div>
       <div className="mt-0.5 truncate text-muted">{[opp.phone, opp.email].filter(Boolean).join(" · ") || "No contact details"}</div>
       <div className="mt-1.5 flex flex-wrap gap-1">
+        {opp.score != null && <ScoreBadge score={opp.score} />}
         {opp.source && <Badge>{opp.source}</Badge>}
         {apptStatus && <Badge tone={apptStatus === "confirmed" || apptStatus === "showed" ? "success" : apptStatus === "noshow" ? "danger" : "info"}>
           Appt {apptStatus}{apptAt ? ` ${new Date(apptAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}

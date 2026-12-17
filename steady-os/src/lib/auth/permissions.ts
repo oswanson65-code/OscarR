@@ -48,6 +48,9 @@ export const PERMISSIONS = [
   "settings.manage",
   "users.manage",
   "audit.view",
+  "ai.use",
+  "ai.approve",
+  "automations.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -59,25 +62,28 @@ const ALL_SALES: Permission[] = [
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: [
     "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
-    "integrations.manage", "settings.manage", "users.manage", "audit.view",
+    "integrations.manage", "settings.manage", "users.manage", "audit.view", "ai.use", "ai.approve", "automations.manage",
   ],
   executive_admin: [
     "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
-    "integrations.manage", "settings.manage", "audit.view",
+    "integrations.manage", "settings.manage", "audit.view", "ai.use", "ai.approve", "automations.manage",
   ],
-  location_manager: ["dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view"],
-  marketing_manager: ["actions.view", "leads.view", "pipeline.view", "customers.view", "marketing.view"],
-  sales_rep: ["actions.view", ...ALL_SALES],
+  location_manager: [
+    "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
+    "ai.use", "ai.approve", "automations.manage",
+  ],
+  marketing_manager: ["actions.view", "leads.view", "pipeline.view", "customers.view", "marketing.view", "ai.use"],
+  sales_rep: ["actions.view", ...ALL_SALES, "ai.use", "ai.approve"],
   appointment_setter: [
     "actions.view", "leads.view", "leads.edit", "pipeline.view", "pipeline.edit", "conversations.view",
-    "conversations.reply", "appointments.view", "appointments.edit", "customers.view",
+    "conversations.reply", "appointments.view", "appointments.edit", "customers.view", "ai.use", "ai.approve",
   ],
-  technician: ["actions.view", "appointments.view", "customers.view"],
+  technician: ["actions.view", "appointments.view", "customers.view", "ai.use"],
   customer_service: [
     "actions.view", "leads.view", "pipeline.view", "conversations.view", "conversations.reply", "appointments.view",
-    "appointments.edit", "customers.view", "customers.edit",
+    "appointments.edit", "customers.view", "customers.edit", "ai.use", "ai.approve",
   ],
-  accountant: ["actions.view", "dashboard.view", "finance.view", "customers.view"],
+  accountant: ["actions.view", "dashboard.view", "finance.view", "customers.view", "ai.use"],
 };
 
 export function permissionsFor(roles: readonly Role[]): Set<Permission> {

@@ -9,18 +9,20 @@
  */
 export type TaskKind =
   | "missed_call" | "customer_complaint" | "unanswered_message" | "new_lead" | "unconfirmed_appointment"
-  | "no_show" | "overdue_follow_up" | "estimate_follow_up" | "appointment_today";
+  | "no_show" | "overdue_follow_up" | "estimate_follow_up" | "appointment_today" | "hot_lead" | "custom";
 
 export const TASK_KINDS: Record<TaskKind, { label: string; base: number }> = {
   missed_call: { label: "Missed call", base: 70 },
   customer_complaint: { label: "Customer complaint", base: 70 },
   new_lead: { label: "New lead awaiting contact", base: 65 },
   unanswered_message: { label: "Unanswered message", base: 60 },
+  hot_lead: { label: "High-intent lead", base: 55 },
   unconfirmed_appointment: { label: "Unconfirmed appointment", base: 50 },
   no_show: { label: "No-show to recover", base: 50 },
   overdue_follow_up: { label: "Overdue follow-up", base: 45 },
   estimate_follow_up: { label: "Estimate follow-up", base: 40 },
   appointment_today: { label: "Appointment today", base: 30 },
+  custom: { label: "Follow-up task", base: 50 },
 };
 
 const INTENT = /\b(price|pricing|cost|quote|estimate|install|schedule|book|appointment|available|when can|interested|softener|reverse osmosis|filter system)\b/i;
