@@ -6,6 +6,8 @@ import { Badge, Card, CardBody, CardHeader, CardTitle, PageHeader, Input, Label 
 import { Button } from "@/components/ui/button";
 import { connectWithPrivateToken, disconnectGhl, startGhlConnect, syncNow } from "./actions";
 import { formatDistanceToNow } from "date-fns";
+import { aiConfigured } from "@/lib/ai/provider";
+import { TestAnthropicButton } from "./anthropic-test";
 
 export const metadata = { title: "Integrations" };
 
@@ -33,8 +35,6 @@ const MESSAGES: Record<string, string> = {
 };
 
 const PLANNED: { name: string; phase: number; what: string }[] = [
-  { name: "Anthropic (Steady AI)", phase: 2, what: "Primary AI provider for Steady AI" },
-  { name: "OpenAI", phase: 2, what: "Optional secondary AI provider" },
   { name: "Meta Ads", phase: 3, what: "Spend, campaigns, creatives and lead ads" },
   { name: "Google Ads", phase: 3, what: "Spend, campaigns and offline conversions" },
   { name: "Google Analytics 4", phase: 3, what: "Website sessions and conversions" },
@@ -68,7 +68,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       ? await tx<{ entity: string | null; kind: string; started_at: Date; finished_at: Date | null; records_upserted: number; error: string | null }[]>`
           select entity, kind, started_at, finished_at, records_upserted, error from sync_runs where connection_id = ${conn.id} order by started_at desc limit 10`
       : [];
-    return { conn, activity, runs };
+    const [ai] = await tx<{ status: string; last_success_at: Date | null; last_error: string | null; last_sync_at: Date | null }[]>`
+      select status, last_success_at, last_error, last_sync_at from integration_connections where provider = 'anthropic' and location_id = ${ctx.location.id}`;
+    return { conn, activity, runs, ai };
   });
 
   const status = data.conn?.status ?? (appConfigured ? "disconnected" : "pending_configuration");
@@ -149,6 +151,39 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             </div>
           </div>
         )}
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Anthropic (Steady AI)</CardTitle>
+            <p className="text-[12.5px] text-muted">The AI model behind Steady AI. The API key lives only in Vercel&apos;s environment variables, never in the database.</p>
+          </div>
+          <Badge tone={!aiConfigured() ? "neutral" : data.ai?.status === "error" ? "danger" : data.ai?.status === "connected" ? "success" : "info"}>
+            {!aiConfigured() ? "Needs API key" : data.ai?.status === "error" ? "Error" : data.ai?.status === "connected" ? "Connected" : "Key added, not tested"}
+          </Badge>
+        </CardHeader>
+        <CardBody className="grid gap-4 md:grid-cols-2">
+          <dl className="grid grid-cols-[140px_1fr] gap-y-1.5 text-[13px]">
+            <dt className="text-muted">Model</dt><dd className="font-mono text-[12px]">{e.STEADY_AI_MODEL}</dd>
+            <dt className="text-muted">Effort</dt><dd>{e.STEADY_AI_EFFORT}</dd>
+            <dt className="text-muted">Last successful test</dt><dd>{data.ai?.last_success_at ? `${formatDistanceToNow(data.ai.last_success_at)} ago` : "Never"}</dd>
+            <dt className="text-muted">Last error</dt><dd className={data.ai?.status === "error" ? "text-danger" : ""}>{data.ai?.status === "error" ? data.ai.last_error : "None"}</dd>
+          </dl>
+          <div className="space-y-2 text-[13px]">
+            {aiConfigured() ? (
+              <>
+                <p className="text-muted">Checks the key and model with Anthropic. This uses no AI tokens and costs nothing.</p>
+                <TestAnthropicButton />
+              </>
+            ) : (
+              <p className="text-muted">
+                Add <span className="font-mono text-[12px]">ANTHROPIC_API_KEY</span> in Vercel (Project → Settings → Environment Variables, Production), then redeploy.
+                Steady AI stays hidden until the key is there.
+              </p>
+            )}
+          </div>
+        </CardBody>
       </Card>
 
       <div>

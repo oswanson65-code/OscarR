@@ -8,6 +8,7 @@ import {
   contactIdFor, upsertAppointment, upsertContact, upsertMessage, upsertOpportunity, type Loc,
 } from "@/lib/ghl/store";
 import { enqueue } from "@/lib/jobs/queue";
+import { inQuietHours, nextSendTime } from "@/lib/followup/compliance";
 import { markConnection, markSyncSuccess, logActivity } from "@/lib/integrations/status";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -367,11 +368,19 @@ const CHANNEL_TO_GHL: Record<string, string> = { sms: "SMS", email: "Email" };
 /** Sends a reply typed in Steady OS through GoHighLevel. Consent was checked before the job was queued and is checked again here. */
 export async function sendMessage(localMessageId: string) {
   const [m] = await withSystem((tx) => tx<Any[]>`
-    select m.id, m.location_id, m.channel, m.body, m.subject, m.ghl_id, c.ghl_id as contact_ghl_id, c.dnd
-    from messages m join contacts c on c.id = m.contact_id where m.id = ${localMessageId}`);
+    select m.id, m.location_id, m.channel, m.body, m.subject, m.ghl_id, m.status, c.ghl_id as contact_ghl_id, c.dnd,
+      l.timezone, l.quiet_hours_start::text as qs, l.quiet_hours_end::text as qe
+    from messages m join contacts c on c.id = m.contact_id join locations l on l.id = m.location_id where m.id = ${localMessageId}`);
   if (!m || m.ghl_id) return;
   if (m.dnd) {
     await withSystem((tx) => tx`update messages set status = 'blocked_dnd' where id = ${m.id}`);
+    return;
+  }
+  // Approved AI and automation messages wait out quiet hours; if the worker runs late, check again now.
+  if (m.status === "scheduled" && inQuietHours(new Date(), m.timezone, m.qs, m.qe)) {
+    const at = nextSendTime(new Date(), m.timezone, m.qs, m.qe);
+    await withSystem((tx) => tx`update messages set sent_at = ${at} where id = ${m.id}`);
+    await enqueue("ghl.send.message", { messageId: m.id }, { locationId: m.location_id, idempotencyKey: `send:${m.id}:${at.getTime()}`, runAfter: at });
     return;
   }
   const client = await ghlFor(m.location_id);
@@ -382,9 +391,9 @@ export async function sendMessage(localMessageId: string) {
     if (res.messageId) {
       const [dupe] = await tx`select 1 from messages where location_id = ${m.location_id} and ghl_id = ${res.messageId}`;
       if (dupe) await tx`delete from messages where id = ${m.id}`;
-      else await tx`update messages set ghl_id = ${res.messageId}, status = 'sent' where id = ${m.id}`;
+      else await tx`update messages set ghl_id = ${res.messageId}, status = 'sent', sent_at = case when status = 'scheduled' then now() else sent_at end where id = ${m.id}`;
     } else {
-      await tx`update messages set status = 'sent' where id = ${m.id}`;
+      await tx`update messages set status = 'sent', sent_at = case when status = 'scheduled' then now() else sent_at end where id = ${m.id}`;
     }
     if (res.conversationId) {
       await tx`update conversations set ghl_id = coalesce(ghl_id, ${res.conversationId})

@@ -21,12 +21,13 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
     const opps = await tx<Opp[]>`
       select o.id, o.name, o.stage_id, o.monetary_value::float as value, o.status, o.source, o.next_action, o.next_action_due,
         o.stage_entered_at, o.sync_state, o.contact_id, c.full_name, c.phone, c.email::text,
-        u.name as owner_name,
+        u.name as owner_name, coalesce(ls.override_score, ls.score) as score,
         (select max(m.sent_at) from messages m where m.contact_id = o.contact_id) as last_message_at,
         (select a.status || '|' || a.starts_at::text from appointments a where a.contact_id = o.contact_id and a.status <> 'cancelled'
            order by abs(extract(epoch from (a.starts_at - now()))) limit 1) as appt
       from opportunities o
       left join contacts c on c.id = o.contact_id
+      left join lead_scores ls on ls.contact_id = o.contact_id
       left join ghl_users u on u.location_id = o.location_id and u.ghl_id = o.assigned_ghl_user_id
       where o.pipeline_id = ${pipeline.id} and o.status = 'open'
       order by o.stage_entered_at nulls last limit 1000`;

@@ -97,14 +97,35 @@ real time, plus a nightly reconcile. GoHighLevel stays the source of truth for c
 After the first sync, open **Settings > Pipeline stages** and check the mapping of your GoHighLevel stages to Steady stages, and
 **Settings > Calendars** to mark which calendar is the free water test. Metrics depend on both.
 
-## 5. Background work and plans
+## 5. Steady AI
+
+1. Create an API key at console.anthropic.com > API keys (set a monthly spend limit under Billing while you are there).
+2. In Vercel, open the project > Settings > Environment Variables, add `ANTHROPIC_API_KEY` for Production, then redeploy.
+3. Open Integrations > Anthropic and press **Test connection**.
+
+Optional: `STEADY_AI_MODEL` (default `claude-opus-5-5`) and `STEADY_AI_EFFORT` (default `medium`).
+
+How it works:
+
+- Steady AI can only call an allow-list of tools, each checked against the signed-in user's permissions and run under
+  row-level security as that user. It never sees data the user could not open themselves.
+- Anything that changes data or contacts a customer (send a message, move a deal, add a note, create a task) becomes an
+  **approval**. Nothing happens until someone with `ai.approve` (and the matching module permission) approves it on
+  the Approvals page. Messages are re-checked against opt-outs, consent, quiet hours and frequency limits at approval time.
+- Every tool call is logged (Steady AI > Activity) and every approval decision is in the audit log.
+- Lead scores are rules-based and explained factor by factor; weights are in Settings > Lead scoring.
+- Marketing automations start in **test mode**, which only records what would have been proposed. In live mode they
+  create approvals, never direct sends. Tick "handled in GoHighLevel" for any sequence a GoHighLevel workflow already
+  runs, so customers do not get duplicates.
+
+## 6. Background work and plans
 
 Queued work (webhooks, pushes to GoHighLevel, replies, imports) runs right after the request that created it and
 hands itself off to a fresh function while work remains, so it works on Vercel's free plan. Crons in `vercel.json`
-run once a day (reconcile and a safety sweep), which the Hobby plan allows. On Pro you may add a more frequent
+run once a day (reconcile, a safety sweep, and a 13:05 UTC run that sends messages held for quiet hours), which the Hobby plan allows. On Pro you may add a more frequent
 `/api/cron/worker` schedule.
 
-## 6. Health checks
+## 7. Health checks
 
 - `GET /api/health` reports database connectivity and configuration (no secrets).
 - Integrations shows the GoHighLevel connection status, last sync, recent activity and sync runs.

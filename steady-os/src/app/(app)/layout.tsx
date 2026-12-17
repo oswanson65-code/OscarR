@@ -2,6 +2,7 @@ import { requirePage } from "@/lib/auth/context";
 import { NAV } from "@/lib/nav/items";
 import { Shell } from "@/components/shell/shell";
 import { withUser } from "@/lib/db";
+import { aiConfigured } from "@/lib/ai/provider";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requirePage();
@@ -20,6 +21,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       activeLocationId={ctx.location.id}
       brand={ctx.organization.brand}
       unread={n}
+      aiEnabled={ctx.permissions.has("ai.use") && aiConfigured()}
     >
       {ctx.location.isDemo && (
         <div role="status" className="mb-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[13px] text-warning">

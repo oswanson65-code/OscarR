@@ -67,5 +67,5 @@ test("owner can set a monthly target in settings", async ({ page }) => {
   // A value that differs from what is saved, since saving an unchanged value is a no-op.
   await row.getByLabel("Monthly target").fill(String(150 + (Date.now() % 100)));
   await row.getByLabel("Monthly target").press("Enter");
-  await expect(page.getByText("Target saved")).toBeVisible();
+  await expect(page.getByText("Target saved").first()).toBeVisible();
 });
