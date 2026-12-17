@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { withSystem, withUser } from "@/lib/db";
 import { env } from "@/lib/env";
 import { getAppContext } from "@/lib/auth/context";
-import { exchangeCode, storeTokens } from "@/lib/ghl/oauth";
+import { exchangeCode, installedLocationIds, locationTokenFromCompany, storeTokens, type TokenResponse } from "@/lib/ghl/oauth";
 import { enqueue } from "@/lib/jobs/queue";
 import { logActivity } from "@/lib/integrations/status";
 
@@ -25,11 +25,28 @@ export async function GET(req: NextRequest) {
   if (!st || st.profile_id !== ctx.userId) return back("invalid_state");
   if (!ctx.locations.some((l) => l.id === st.location_id)) return back("forbidden");
 
-  let tokens;
+  let tokens: TokenResponse;
   try {
     tokens = await exchangeCode(code);
   } catch {
     return back("token_exchange_failed");
+  }
+  if (!tokens.locationId && tokens.userType === "Company" && tokens.companyId) {
+    // Agency install: find the one sub-account it was installed on (or the one already mapped) and mint its Location token.
+    try {
+      const [mapped] = await withSystem((tx) => tx<{ ghl_location_id: string | null }[]>`
+        select ghl_location_id from locations where id = ${st.location_id}`);
+      let ghlLocationId = mapped?.ghl_location_id ?? null;
+      if (!ghlLocationId) {
+        const ids = await installedLocationIds(tokens);
+        if (ids.length > 1) return back("choose_one_location");
+        ghlLocationId = ids[0] ?? null;
+      }
+      if (!ghlLocationId) return back("not_a_location_install");
+      tokens = await locationTokenFromCompany(tokens, ghlLocationId);
+    } catch {
+      return back("location_token_failed");
+    }
   }
   if (!tokens.locationId) return back("not_a_location_install");
 

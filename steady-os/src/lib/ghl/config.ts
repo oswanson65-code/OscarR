@@ -16,6 +16,9 @@ export const GHL_SCOPES = [
   "conversations/message.write",
   "users.readonly",
   "locations.readonly",
+  // An agency install returns a Company token; these let it list the installed sub-account and mint its Location token.
+  "oauth.readonly",
+  "oauth.write",
 ] as const;
 
 /**
