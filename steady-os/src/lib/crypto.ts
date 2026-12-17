@@ -1,13 +1,9 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from "node:crypto";
-import { requireEnv } from "@/lib/env";
+import { encryptionKey } from "@/lib/secrets";
 
 /** AES-256-GCM. Output format: v1.<iv>.<tag>.<ciphertext>, all base64url. */
-function key(): Buffer {
-  const raw = Buffer.from(requireEnv("ENCRYPTION_KEY"), "base64");
-  if (raw.length !== 32) throw new Error("ENCRYPTION_KEY must be 32 bytes, base64 encoded");
-  return raw;
-}
+const key = encryptionKey;
 
 export function encrypt(plain: string): string {
   const iv = randomBytes(12);

@@ -1,4 +1,5 @@
 import "server-only";
+import { scheduleDrain } from "./drain";
 import { withSystem, type Tx } from "@/lib/db";
 
 export type JobRow = {
@@ -22,6 +23,7 @@ export async function enqueue(
     on conflict (idempotency_key) do nothing`;
   if (opts.tx) await run(opts.tx);
   else await withSystem(run);
+  scheduleDrain();
 }
 
 /** Claims up to `limit` ready jobs. SKIP LOCKED lets several workers run without taking the same job. */

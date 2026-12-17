@@ -52,7 +52,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const ctx = await requirePage("integrations.manage");
   const { ghl } = await searchParams;
   const e = env();
-  const appConfigured = !!(e.GHL_CLIENT_ID && e.GHL_CLIENT_SECRET && e.ENCRYPTION_KEY);
+  const appConfigured = !!(e.GHL_CLIENT_ID && e.GHL_CLIENT_SECRET && (e.ENCRYPTION_KEY || e.SUPABASE_JWT_SECRET));
 
   const data = await withUser(ctx.userId, async (tx) => {
     const [conn] = await tx<{ id: string; status: string; auth_type: string | null; external_account_id: string | null; scopes: string[]; last_sync_at: Date | null; last_success_at: Date | null; last_error: string | null; connected_at: Date | null }[]>`
@@ -99,7 +99,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           <div className="space-y-3">
             {!appConfigured && (
               <p className="rounded-md bg-warning/10 px-3 py-2 text-[13px] text-warning">
-                Set GHL_CLIENT_ID, GHL_CLIENT_SECRET and ENCRYPTION_KEY on the server to enable OAuth. See docs/setup.md.
+                Set GHL_CLIENT_ID and GHL_CLIENT_SECRET in Vercel to enable OAuth (an encryption key is also needed; the Supabase integration provides one). See docs/setup.md.
               </p>
             )}
             <div className="flex flex-wrap gap-2">

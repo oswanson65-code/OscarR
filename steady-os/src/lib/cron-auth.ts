@@ -1,12 +1,7 @@
 import "server-only";
-import { timingSafeEqual } from "node:crypto";
-import { env } from "@/lib/env";
+import { bearerMatches, internalSecrets } from "@/lib/secrets";
 
-/** Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`. */
+/** Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`; Steady OS's own worker hand-offs use a derived secret. */
 export function cronAuthorized(header: string | null): boolean {
-  const secret = env().CRON_SECRET;
-  if (!secret || !header) return false;
-  const a = Buffer.from(header);
-  const b = Buffer.from(`Bearer ${secret}`);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return bearerMatches(header, internalSecrets());
 }
