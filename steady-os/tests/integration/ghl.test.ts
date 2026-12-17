@@ -9,6 +9,7 @@ import { encrypt, decrypt } from "@/lib/crypto";
 import { GhlClient, NotConnectedError, ghlFor } from "@/lib/ghl/client";
 import { mapOpportunity } from "@/lib/ghl/mappers";
 import { upsertOpportunity } from "@/lib/ghl/store";
+import { importEntity } from "@/lib/ghl/sync";
 import { withSystem } from "@/lib/db";
 import { runWorker } from "@/lib/jobs/worker";
 import { admin, makeLocation } from "../support/db";
@@ -88,6 +89,21 @@ describe("GoHighLevel API client", () => {
     const [c] = await admin<{ status: string }[]>`select status from integration_connections where id = ${connId}`;
     expect(c.status).toBe("needs_reconnect");
     await expect(ghlFor(loc.locationId)).rejects.toBeInstanceOf(NotConnectedError);
+  });
+});
+
+describe("GoHighLevel import", () => {
+  it("searches opportunities with the snake_case location_id that Version 2021-07-28 requires", async () => {
+    await setTokens("access-x", "refresh-x", 3600_000);
+    ghl.once((r) => (r.path.startsWith("/opportunities/search?") ? { status: 200, body: { opportunities: [], meta: {} } } : undefined));
+    await importEntity(loc.locationId, "opportunities", null, "reconcile");
+    const req = ghl.requests.find((r) => r.path.startsWith("/opportunities/search?"))!;
+    const q = new URL(req.path, "http://x").searchParams;
+    expect(q.get("location_id")).toBe(GHL_LOC);
+    expect(q.get("locationId")).toBeNull();
+    expect(q.get("status")).toBe("all");
+    // importEntity queues the next entity; drop it so later tests' workers don't run it.
+    await admin`delete from jobs where type = 'ghl.import'`;
   });
 });
 
