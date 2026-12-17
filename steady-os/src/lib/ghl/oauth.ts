@@ -20,13 +20,24 @@ export function redirectUri(): string {
   return new URL("/api/integrations/crm/callback", env().APP_URL).toString();
 }
 
+/** GoHighLevel client IDs look like "<appId>-<suffix>"; the app ID is also the version_id of its install link. */
+export function appIdFromClientId(clientId: string): string {
+  return clientId.split("-")[0];
+}
+
+/**
+ * GoHighLevel's consent page is /v2/oauth/chooselocation and needs version_id. Without it the page fails with
+ * "error.noAppVersionIdFound" / "No integration found with the id". This matches the app's own install link.
+ */
 export function buildAuthorizeUrl(state: string): string {
-  const url = new URL("/oauth/chooselocation", env().GHL_AUTH_BASE);
+  const clientId = requireEnv("GHL_CLIENT_ID");
+  const url = new URL("/v2/oauth/chooselocation", env().GHL_AUTH_BASE);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("redirect_uri", redirectUri());
-  url.searchParams.set("client_id", requireEnv("GHL_CLIENT_ID"));
+  url.searchParams.set("client_id", clientId);
   url.searchParams.set("scope", GHL_SCOPES.join(" "));
   url.searchParams.set("state", state);
+  url.searchParams.set("version_id", env().GHL_APP_VERSION_ID || appIdFromClientId(clientId));
   return url.toString();
 }
 

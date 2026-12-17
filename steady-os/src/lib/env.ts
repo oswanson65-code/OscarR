@@ -17,6 +17,7 @@ const schema = z.object({
   CRON_SECRET: z.string().optional(),
   GHL_CLIENT_ID: z.string().optional(),
   GHL_CLIENT_SECRET: z.string().optional(),
+  GHL_APP_VERSION_ID: z.string().optional(),
   GHL_WEBHOOK_PUBLIC_KEYS: z.string().optional(),
   GHL_PRIVATE_INTEGRATION_TOKEN: z.string().optional(),
   GHL_API_BASE: z.string().url().default("https://services.leadconnectorhq.com"),

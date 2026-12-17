@@ -70,6 +70,10 @@ Steady OS uses GoHighLevel API v2. Two ways to connect, both from **Integrations
    AppointmentDelete, InboundMessage, OutboundMessage, AppInstall, AppUninstall.
 5. Put the client id and secret in Vercel as `GHL_CLIENT_ID` and `GHL_CLIENT_SECRET`.
 6. In Steady OS: Integrations > GoHighLevel > Connect, choose the "Steady Water Co" sub-account.
+   Steady OS sends you to GoHighLevel's `/v2/oauth/chooselocation` page with `version_id` set to the app ID (the part of
+   the client id before the dash), the same as the app's install link under Manage > Secrets. GoHighLevel rejects the
+   older `/oauth/chooselocation` link with "noAppVersionIdFound". Set `GHL_APP_VERSION_ID` only if the install link shows a
+   different `version_id`.
 
 Webhooks are verified with GoHighLevel's Ed25519 signature (`X-GHL-Signature`). Both the current key and the key that takes
 over on 2026-12-21 07:30 UTC are built in; set `GHL_WEBHOOK_PUBLIC_KEYS` only if HighLevel publishes new ones.
