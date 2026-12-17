@@ -18,3 +18,10 @@ describe("GoHighLevel authorize URL", () => {
     expect(url.searchParams.get("scope")).toContain("contacts.readonly");
   });
 });
+
+describe("GoHighLevel scopes", () => {
+  it("never asks for scopes the developer portal doesn't offer sub-account apps", () => {
+    const scope = new URL(buildAuthorizeUrl("s")).searchParams.get("scope")!.split(" ");
+    expect(scope.some((s) => s.startsWith("oauth."))).toBe(false);
+  });
+});

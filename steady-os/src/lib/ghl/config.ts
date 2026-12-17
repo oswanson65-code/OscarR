@@ -16,10 +16,10 @@ export const GHL_SCOPES = [
   "conversations/message.write",
   "users.readonly",
   "locations.readonly",
-  // An agency install returns a Company token; these let it list the installed sub-account and mint its Location token.
-  "oauth.readonly",
-  "oauth.write",
 ] as const;
+// Not requested: oauth.readonly / oauth.write. The developer portal doesn't offer them for sub-account apps, and asking
+// for them makes the install fail. An agency install's Company token can mint the sub-account token without them
+// (verified 2026-12-17).
 
 /**
  * Ed25519 webhook signing keys published in the HighLevel webhook guide.

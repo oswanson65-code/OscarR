@@ -161,7 +161,8 @@ export async function importEntity(locationId: string, entity: ImportEntity, cur
         let startAfterId = cursor?.startAfterId as string | undefined;
         for (let page = 0; page < PAGES_PER_RUN; page++) {
           const res = await client.request<{ opportunities: Any[]; meta?: Any }>("GET", "/opportunities/search", {
-            query: { locationId: ghlLoc, limit: 100, status: "all", startAfter, startAfterId },
+            // With Version 2021-07-28 this endpoint takes snake_case location_id (camelCase only from Version v3).
+            query: { location_id: ghlLoc, limit: 100, status: "all", startAfter, startAfterId },
           });
           const list = res.opportunities ?? [];
           for (const o of list) {
