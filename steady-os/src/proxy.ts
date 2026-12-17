@@ -1,0 +1,42 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { createServerClient } from "@supabase/ssr";
+
+/**
+ * Optimistic check only: refreshes the Supabase session cookie and sends visitors without a session to /login.
+ * Real authorization happens on the server for every page, action and query (and in Postgres RLS).
+ */
+const PUBLIC = [/^\/login/, /^\/auth\//, /^\/api\/webhooks\//, /^\/api\/cron\//, /^\/api\/integrations\/ghl\/callback/, /^\/api\/health/];
+
+export async function proxy(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  const res = NextResponse.next({ request: req });
+  const isPublic = PUBLIC.some((r) => r.test(path));
+
+  if (process.env.AUTH_MODE === "dev") {
+    if (!isPublic && !req.cookies.get("steady_dev_session")) return NextResponse.redirect(new URL("/login", req.url));
+    return res;
+  }
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return isPublic ? res : NextResponse.redirect(new URL("/login", req.url));
+
+  let response = res;
+  const supabase = createServerClient(url, key, {
+    cookies: {
+      getAll: () => req.cookies.getAll(),
+      setAll: (list) => {
+        for (const { name, value } of list) req.cookies.set(name, value);
+        response = NextResponse.next({ request: req });
+        for (const { name, value, options } of list) response.cookies.set(name, value, options);
+      },
+    },
+  });
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims && !isPublic) return NextResponse.redirect(new URL("/login", req.url));
+  return response;
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+};

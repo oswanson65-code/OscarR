@@ -1,0 +1,108 @@
+import { requirePage } from "@/lib/auth/context";
+import { withUser } from "@/lib/db";
+import { Card, CardBody, EmptyState, PageHeader, Select } from "@/components/ui/basic";
+import { money } from "@/lib/server/format";
+import { Kanban, type Opp, type Stage } from "./kanban";
+import Link from "next/link";
+
+export const metadata = { title: "Pipeline" };
+
+export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
+  const ctx = await requirePage("pipeline.view");
+  const { p } = await searchParams;
+
+  const data = await withUser(ctx.userId, async (tx) => {
+    const pipelines = await tx<{ id: string; name: string; is_default: boolean }[]>`
+      select id, name, is_default from pipelines where location_id = ${ctx.location.id} order by is_default desc, name`;
+    const pipeline = pipelines.find((x) => x.id === p) ?? pipelines[0];
+    if (!pipeline) return null;
+    const stages = await tx<Stage[]>`
+      select id, name, position, steady_stage from pipeline_stages where pipeline_id = ${pipeline.id} order by position`;
+    const opps = await tx<Opp[]>`
+      select o.id, o.name, o.stage_id, o.monetary_value::float as value, o.status, o.source, o.next_action, o.next_action_due,
+        o.stage_entered_at, o.sync_state, o.contact_id, c.full_name, c.phone, c.email::text,
+        u.name as owner_name,
+        (select max(m.sent_at) from messages m where m.contact_id = o.contact_id) as last_message_at,
+        (select a.status || '|' || a.starts_at::text from appointments a where a.contact_id = o.contact_id and a.status <> 'cancelled'
+           order by abs(extract(epoch from (a.starts_at - now()))) limit 1) as appt
+      from opportunities o
+      left join contacts c on c.id = o.contact_id
+      left join ghl_users u on u.location_id = o.location_id and u.ghl_id = o.assigned_ghl_user_id
+      where o.pipeline_id = ${pipeline.id} and o.status = 'open'
+      order by o.stage_entered_at nulls last limit 1000`;
+    // Stage conversion: share of opportunities that entered a stage and later reached any later stage or won.
+    const conv = await tx<{ stage_id: string; entered: number; advanced: number; avg_days: number | null }[]>`
+      with entries as (
+        select h.opportunity_id, h.to_stage_id as stage_id, s.position, h.changed_at
+        from opportunity_stage_history h join pipeline_stages s on s.id = h.to_stage_id
+        where s.pipeline_id = ${pipeline.id} and h.changed_at > now() - interval '180 days'
+      )
+      select e.stage_id, count(distinct e.opportunity_id)::int as entered,
+        count(distinct e.opportunity_id) filter (where exists (
+          select 1 from entries e2 where e2.opportunity_id = e.opportunity_id and e2.position > e.position and e2.changed_at >= e.changed_at)
+          or exists (select 1 from opportunities o where o.id = e.opportunity_id and o.status = 'won'))::int as advanced,
+        avg(extract(epoch from (coalesce((select min(e3.changed_at) from entries e3 where e3.opportunity_id = e.opportunity_id and e3.changed_at > e.changed_at), now()) - e.changed_at)) / 86400)::float as avg_days
+      from entries e group by e.stage_id`;
+    const [totals] = await tx<{ won: number; lost: number; won_value: number }[]>`
+      select count(*) filter (where status = 'won' and won_at > now() - interval '90 days')::int as won,
+             count(*) filter (where status = 'lost' and updated_at > now() - interval '90 days')::int as lost,
+             coalesce(sum(monetary_value) filter (where status = 'won' and won_at > now() - interval '90 days'), 0)::float as won_value
+      from opportunities where pipeline_id = ${pipeline.id}`;
+    const lost = await tx<{ reason: string | null; n: number }[]>`
+      select lost_reason as reason, count(*)::int as n from opportunities
+      where pipeline_id = ${pipeline.id} and status = 'lost' and updated_at > now() - interval '90 days'
+      group by lost_reason order by n desc limit 5`;
+    return { pipelines, pipeline, stages, opps, conv, totals, lost };
+  });
+
+  if (!data) {
+    return (
+      <div>
+        <PageHeader title="Pipeline" />
+        <EmptyState title="No pipeline yet" body="Pipelines and stages come from GoHighLevel. Connect it on the Integrations page and they appear after the first sync."
+          action={ctx.permissions.has("integrations.manage") ? <Link className="text-sm text-primary hover:underline" href="/integrations">Open Integrations</Link> : undefined} />
+      </div>
+    );
+  }
+
+  const openValue = data.opps.reduce((s, o) => s + Number(o.value), 0);
+  const winRate = data.totals.won + data.totals.lost > 0 ? data.totals.won / (data.totals.won + data.totals.lost) : null;
+
+  return (
+    <div>
+      <PageHeader
+        title="Pipeline"
+        description="Synced with GoHighLevel. Moving a card updates the opportunity there."
+        actions={data.pipelines.length > 1 ? (
+          <form>
+            <Select name="p" defaultValue={data.pipeline.id} aria-label="Pipeline">{data.pipelines.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
+            <button className="ml-2 text-[13px] text-primary">Show</button>
+          </form>
+        ) : undefined}
+      />
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label="Open opportunities" value={String(data.opps.length)} />
+        <Stat label="Open pipeline value" value={money(openValue)} />
+        <Stat label="Won value, last 90 days (booked)" value={money(data.totals.won_value)} />
+        <Stat label="Win rate, last 90 days" value={winRate === null ? "—" : `${Math.round(winRate * 100)}%`} hint={`${data.totals.won} won · ${data.totals.lost} lost`} />
+      </div>
+      <Kanban stages={data.stages} opps={data.opps} conversion={data.conv} canEdit={ctx.permissions.has("pipeline.edit")} />
+      {data.lost.length > 0 && (
+        <Card className="mt-4"><CardBody>
+          <h2 className="mb-2 text-[13px] font-semibold">Lost reasons, last 90 days</h2>
+          <ul className="text-[13px]">{data.lost.map((l, i) => <li key={i} className="flex justify-between"><span>{l.reason ?? "No reason recorded"}</span><span className="tabular text-muted">{l.n}</span></li>)}</ul>
+        </CardBody></Card>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <Card><CardBody className="py-3">
+      <div className="text-[12px] text-muted">{label}</div>
+      <div className="tabular mt-0.5 text-lg font-semibold">{value}</div>
+      {hint && <div className="text-[12px] text-muted">{hint}</div>}
+    </CardBody></Card>
+  );
+}

@@ -1,0 +1,100 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requirePage } from "@/lib/auth/context";
+import { withUser } from "@/lib/db";
+import { Badge, Card, CardBody, CardHeader, CardTitle, PageHeader } from "@/components/ui/basic";
+import { displayName, inTz, money } from "@/lib/server/format";
+import { NoteBox } from "../../conversations/client";
+
+type Event = { at: Date; kind: string; title: string; detail: string | null };
+
+export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requirePage("customers.view");
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const tz = ctx.location.timezone;
+
+  const data = await withUser(ctx.userId, async (tx) => {
+    const [c] = await tx<{ id: string; full_name: string | null; email: string | null; phone: string | null; address1: string | null; city: string | null; state: string | null; postal_code: string | null; source: string | null; tags: string[]; dnd: boolean; lifecycle: string; created: Date; customer_concerns: string | null; owner: string | null; ghl_id: string | null }[]>`
+      select c.id, c.full_name, c.email::text, c.phone, c.address1, c.city, c.state, c.postal_code, c.source, c.tags, c.dnd, c.lifecycle,
+        coalesce(c.ghl_created_at, c.created_at) as created, c.customer_concerns, u.name as owner, c.ghl_id
+      from contacts c left join ghl_users u on u.location_id = c.location_id and u.ghl_id = c.assigned_ghl_user_id where c.id = ${id}`;
+    if (!c) return null;
+    const [attr] = await tx<{ first_source: string | null; first_campaign: string | null; first_ad: string | null; first_landing_page: string | null; last_source: string | null; last_campaign: string | null; click_ids: Record<string, string> | null }[]>`
+      select first_source, first_campaign, first_ad, first_landing_page, last_source, last_campaign, click_ids from lead_attribution where contact_id = ${id}`;
+    const consent = await tx<{ channel: string; status: string; method: string | null; recorded_at: Date }[]>`
+      select channel, status, method, recorded_at from consent_records where contact_id = ${id} order by recorded_at desc limit 10`;
+    const opps = await tx<{ id: string; name: string | null; status: string; value: number; stage: string | null }[]>`
+      select o.id, o.name, o.status, o.monetary_value::float as value, s.name as stage from opportunities o left join pipeline_stages s on s.id = o.stage_id
+      where o.contact_id = ${id} order by o.updated_at desc`;
+    const events = await tx<Event[]>`
+      select m.sent_at as at, 'message' as kind,
+        initcap(m.direction) || ' ' || upper(m.channel) as title, left(coalesce(m.subject || ': ', '') || coalesce(m.body, ''), 400) as detail
+      from messages m where m.contact_id = ${id}
+      union all
+      select n.created_at, 'note', 'Note by ' || coalesce(p.full_name, 'team'), n.body from internal_notes n left join profiles p on p.id = n.author_id where n.contact_id = ${id}
+      union all
+      select a.starts_at, 'appointment', initcap(replace(a.kind, '_', ' ')) || ' · ' || a.status, a.address from appointments a where a.contact_id = ${id}
+      union all
+      select h.changed_at, 'stage', 'Moved to ' || coalesce(s.name, 'unknown stage') || case when h.source = 'steady_os' then ' in Steady OS' else '' end,
+        case when h.to_status is distinct from h.from_status then 'Status ' || coalesce(h.to_status, '') else null end
+      from opportunity_stage_history h join opportunities o on o.id = h.opportunity_id left join pipeline_stages s on s.id = h.to_stage_id where o.contact_id = ${id}
+      union all
+      select r.recorded_at, 'consent', 'Consent ' || r.status || ' (' || r.channel || ')', r.method from consent_records r where r.contact_id = ${id}
+      order by at desc limit 300`;
+    return { c, attr, consent, opps, events };
+  });
+  if (!data) notFound();
+  const { c } = data;
+  const won = data.opps.filter((o) => o.status === "won").reduce((s, o) => s + o.value, 0);
+
+  return (
+    <div>
+      <PageHeader title={displayName(c)} description={`${c.lifecycle === "customer" ? "Customer" : "Lead"} since ${inTz(c.created, tz, { month: "short", day: "numeric", year: "numeric" })}${c.owner ? ` · Owner: ${c.owner}` : ""}`}
+        actions={<>{c.dnd && <Badge tone="danger">Opted out of messages</Badge>}{!c.ghl_id && <Badge tone="warning">Not yet in GoHighLevel</Badge>}</>} />
+      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+        <Card>
+          <CardHeader><CardTitle>Timeline</CardTitle><span className="text-[12px] text-muted">{data.events.length} events</span></CardHeader>
+          <ol className="divide-y">
+            {data.events.length === 0 && <li className="p-4 text-[13px] text-muted">No activity yet.</li>}
+            {data.events.map((e, i) => (
+              <li key={i} className="grid grid-cols-[120px_1fr] gap-3 px-4 py-2.5 text-[13px]">
+                <time className="tabular text-[12px] text-muted">{inTz(e.at, tz, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
+                <div className="min-w-0">
+                  <div className="font-medium">{e.title}</div>
+                  {e.detail && <div className="whitespace-pre-wrap break-words text-muted">{e.detail}</div>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </Card>
+        <div className="space-y-4">
+          <Card><CardHeader><CardTitle>Contact</CardTitle></CardHeader><CardBody className="space-y-1 text-[13px]">
+            <div>{c.phone ?? "No phone"}</div><div>{c.email ?? "No email"}</div>
+            <div className="text-muted">{[c.address1, c.city, c.state, c.postal_code].filter(Boolean).join(", ") || "No address"}</div>
+            {c.customer_concerns && <div className="pt-2"><span className="text-muted">Concerns: </span>{c.customer_concerns}</div>}
+            {c.tags.length > 0 && <div className="flex flex-wrap gap-1 pt-2">{c.tags.map((t) => <Badge key={t}>{t}</Badge>)}</div>}
+          </CardBody></Card>
+          <Card><CardHeader><CardTitle>Lead source</CardTitle></CardHeader><CardBody className="space-y-1 text-[13px]">
+            <div><span className="text-muted">Recorded source: </span>{c.source ?? "Unknown"}</div>
+            <div><span className="text-muted">First touch: </span>{[data.attr?.first_source, data.attr?.first_campaign, data.attr?.first_ad].filter(Boolean).join(" · ") || "—"}</div>
+            <div><span className="text-muted">Last touch: </span>{[data.attr?.last_source, data.attr?.last_campaign].filter(Boolean).join(" · ") || "—"}</div>
+            {data.attr?.first_landing_page && <div className="truncate"><span className="text-muted">Landing page: </span>{data.attr.first_landing_page}</div>}
+            {data.attr?.click_ids && <div className="text-[12px] text-muted">Click IDs captured: {Object.keys(data.attr.click_ids).join(", ")}</div>}
+          </CardBody></Card>
+          <Card><CardHeader><CardTitle>Opportunities</CardTitle><span className="tabular text-[12px] text-muted">{money(won)} won (booked)</span></CardHeader><CardBody className="space-y-2 text-[13px]">
+            {data.opps.length === 0 && <div className="text-muted">None</div>}
+            {data.opps.map((o) => <div key={o.id} className="flex justify-between gap-2"><span>{o.name ?? "Opportunity"} <span className="text-muted">· {o.stage ?? o.status}</span></span><span className="tabular">{money(o.value)}</span></div>)}
+            <Link href="/pipeline" className="text-primary hover:underline">Open pipeline</Link>
+          </CardBody></Card>
+          <Card><CardHeader><CardTitle>Consent</CardTitle></CardHeader><CardBody className="space-y-1 text-[13px]">
+            {data.consent.length === 0 ? <div className="text-muted">No consent records. Treat as unknown: do not send automated texts.</div> :
+              data.consent.map((r, i) => <div key={i} className="flex justify-between"><span>{r.channel}: {r.status}</span><span className="text-muted">{r.method}</span></div>)}
+          </CardBody></Card>
+          <Card><CardBody><NoteBox contactId={c.id} /></CardBody></Card>
+          <p className="text-[12px] text-muted">Water tests, equipment, estimates, invoices and memberships join this profile in Phase 4.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
