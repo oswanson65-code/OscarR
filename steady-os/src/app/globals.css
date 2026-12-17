@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Brand colours are overridden at runtime from the organization's brand settings
+ * (--brand and --brand-accent), so the palette can change while the identity is refined.
+ */
+:root {
+  --brand: #0b2545;
+  --brand-accent: #5fa8d3;
+
+  --background: #f7f8fa;
+  --surface: #ffffff;
+  --surface-muted: #f1f3f6;
+  --foreground: #111827;
+  --muted: #5b6474;
+  --border: #e3e6eb;
+  --ring: #5fa8d3;
+  --primary: var(--brand);
+  --primary-foreground: #ffffff;
+  --accent: var(--brand-accent);
+  --success: #157347;
+  --warning: #a15c00;
+  --danger: #b42318;
+  --chart-1: #13315c;
+  --chart-2: #5fa8d3;
+  --chart-grid: #e8ebef;
+}
+
+.dark {
+  --background: #0b1220;
+  --surface: #111a2b;
+  --surface-muted: #162238;
+  --foreground: #e6eaf1;
+  --muted: #95a1b5;
+  --border: #23314a;
+  --ring: #7fbde0;
+  --primary: #8cc3e6;
+  --primary-foreground: #0b1220;
+  --accent: #7fbde0;
+  --success: #4cc38a;
+  --warning: #f0b45a;
+  --danger: #f97066;
+  --chart-1: #8cc3e6;
+  --chart-2: #4d7fb3;
+  --chart-grid: #1d2a40;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-feature-settings: "cv11", "ss01";
+}
+
+* {
+  border-color: var(--border);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -1,0 +1,185 @@
+import "server-only";
+import { withSystem } from "@/lib/db";
+import { isComplaint, scoreTask, type TaskKind } from "@/lib/actions/scoring";
+
+type Candidate = {
+  kind: TaskKind;
+  dedupe: string;
+  title: string;
+  action: string;
+  dueAt: Date | null;
+  contactId: string | null;
+  opportunityId?: string | null;
+  appointmentId?: string | null;
+  ownerGhlUserId: string | null;
+  text?: string | null;
+  value?: number | null;
+};
+
+type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const name = (r: Any) => r.full_name ?? r.email ?? r.phone ?? "Unnamed contact";
+
+/**
+ * Rebuilds the open action list for one location from current data. New conditions create tasks, tasks whose
+ * condition has cleared are marked resolved, and tasks a person completed, snoozed or dismissed are left alone.
+ */
+export async function recomputeActions(locationId: string, now = new Date()) {
+  return withSystem(async (tx) => {
+    const c: Candidate[] = [];
+
+    // Average won deal value, used as potential revenue for leads with no deal value yet.
+    const [{ avg }] = await tx<{ avg: number | null }[]>`
+      select avg(monetary_value)::float as avg from opportunities
+      where location_id = ${locationId} and status = 'won' and monetary_value > 0`;
+
+    // 1. New leads nobody has contacted (created in the last 14 days, no outbound touch).
+    for (const r of await tx<Any[]>`
+      select ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id, coalesce(ct.ghl_created_at, ct.created_at) as created
+      from contacts ct
+      where ct.location_id = ${locationId} and ct.lifecycle = 'lead' and ct.first_contacted_at is null and not ct.dnd
+        and coalesce(ct.ghl_created_at, ct.created_at) > ${now}::timestamptz - interval '14 days'
+        and not exists (select 1 from messages m where m.contact_id = ct.id and m.direction = 'outbound')`) {
+      c.push({
+        kind: "new_lead", dedupe: `new_lead:${r.id}`, title: `Contact new lead ${name(r)}`,
+        action: "Call now. If there is no answer, send a short text offering a free in-home water test.",
+        dueAt: new Date(new Date(r.created).getTime() + 5 * 60_000), contactId: r.id, ownerGhlUserId: r.assigned_ghl_user_id, value: avg,
+      });
+    }
+
+    // 2. Conversations where the customer spoke last and has waited 15+ minutes.
+    for (const r of await tx<Any[]>`
+      select cv.id as conversation_id, cv.last_message_at, cv.last_message_preview, ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id
+      from conversations cv join contacts ct on ct.id = cv.contact_id
+      where cv.location_id = ${locationId} and cv.status = 'open' and cv.last_message_direction = 'inbound'
+        and cv.last_message_at < ${now}::timestamptz - interval '15 minutes'
+        and cv.last_message_at > ${now}::timestamptz - interval '14 days'`) {
+      const complaint = isComplaint(r.last_message_preview);
+      c.push({
+        kind: complaint ? "customer_complaint" : "unanswered_message",
+        dedupe: `${complaint ? "complaint" : "unanswered"}:${r.conversation_id}:${new Date(r.last_message_at).getTime()}`,
+        title: complaint ? `Respond to ${name(r)}'s concern` : `Reply to ${name(r)}`,
+        action: complaint
+          ? "Call the customer, acknowledge the issue, and log what you agreed in a note."
+          : "Answer their question and suggest a time for the free water test if they have not booked.",
+        dueAt: new Date(new Date(r.last_message_at).getTime() + 15 * 60_000), contactId: r.id, ownerGhlUserId: r.assigned_ghl_user_id,
+        text: r.last_message_preview,
+      });
+    }
+
+    // 3. Missed inbound calls in the last 48 hours with no later outbound touch.
+    for (const r of await tx<Any[]>`
+      select m.id as message_id, m.sent_at, ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id
+      from messages m join contacts ct on ct.id = m.contact_id
+      where m.location_id = ${locationId} and m.channel in ('call', 'voicemail') and m.direction = 'inbound'
+        and (m.channel = 'voicemail' or lower(coalesce(m.status, '')) in ('no-answer', 'missed', 'busy', 'voicemail', 'failed', 'canceled'))
+        and m.sent_at > ${now}::timestamptz - interval '48 hours'
+        and not exists (select 1 from messages o where o.contact_id = ct.id and o.direction = 'outbound' and o.sent_at > m.sent_at)`) {
+      c.push({
+        kind: "missed_call", dedupe: `missed_call:${r.message_id}`, title: `Call back ${name(r)}`,
+        action: "Return the call now; if there is no answer, text that you tried to reach them.",
+        dueAt: new Date(new Date(r.sent_at).getTime() + 10 * 60_000), contactId: r.id, ownerGhlUserId: r.assigned_ghl_user_id,
+      });
+    }
+
+    // 4. Appointments in the next 48 hours that are still unconfirmed.
+    for (const r of await tx<Any[]>`
+      select a.id as appointment_id, a.starts_at, a.kind, a.assigned_ghl_user_id as appt_owner, ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id
+      from appointments a left join contacts ct on ct.id = a.contact_id
+      where a.location_id = ${locationId} and a.status = 'booked'
+        and a.starts_at between ${now} and ${now}::timestamptz + interval '48 hours'`) {
+      c.push({
+        kind: "unconfirmed_appointment", dedupe: `confirm:${r.appointment_id}`,
+        title: `Confirm ${r.kind === "water_test" ? "water test" : "appointment"} with ${name(r)}`,
+        action: "Text to confirm the time and address; call if there is no reply within two hours.",
+        dueAt: new Date(new Date(r.starts_at).getTime() - 24 * 3600_000), contactId: r.id ?? null, appointmentId: r.appointment_id,
+        ownerGhlUserId: r.appt_owner ?? r.assigned_ghl_user_id,
+      });
+    }
+
+    // 5. Appointments today (prep).
+    for (const r of await tx<Any[]>`
+      select a.id as appointment_id, a.starts_at, a.kind, a.title, a.assigned_ghl_user_id as appt_owner, ct.id, ct.full_name, ct.email, ct.phone
+      from appointments a left join contacts ct on ct.id = a.contact_id
+      join locations l on l.id = a.location_id
+      where a.location_id = ${locationId} and a.status in ('booked', 'confirmed')
+        and (a.starts_at at time zone l.timezone)::date = (${now}::timestamptz at time zone l.timezone)::date
+        and a.starts_at > ${now}`) {
+      c.push({
+        kind: "appointment_today", dedupe: `today:${r.appointment_id}`,
+        title: `${r.kind === "water_test" ? "Water test" : r.kind === "installation" ? "Installation" : "Appointment"} today with ${name(r)}`,
+        action: "Review the customer's notes and concerns before you arrive.",
+        dueAt: new Date(r.starts_at), contactId: r.id ?? null, appointmentId: r.appointment_id, ownerGhlUserId: r.appt_owner,
+      });
+    }
+
+    // 6. No-shows in the last 7 days without a newer appointment.
+    for (const r of await tx<Any[]>`
+      select a.id as appointment_id, a.starts_at, ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id
+      from appointments a join contacts ct on ct.id = a.contact_id
+      where a.location_id = ${locationId} and a.status = 'noshow'
+        and a.starts_at > ${now}::timestamptz - interval '7 days'
+        and not exists (select 1 from appointments b where b.contact_id = a.contact_id and b.starts_at > a.starts_at and b.status in ('booked', 'confirmed', 'showed'))`) {
+      c.push({
+        kind: "no_show", dedupe: `noshow:${r.appointment_id}`, title: `Reschedule ${name(r)} after a missed appointment`,
+        action: "Reach out warmly, without pressure, and offer two new times.",
+        dueAt: new Date(new Date(r.starts_at).getTime() + 2 * 3600_000), contactId: r.id, appointmentId: r.appointment_id,
+        ownerGhlUserId: r.assigned_ghl_user_id,
+      });
+    }
+
+    // 7. Opportunities whose next action is overdue.
+    for (const r of await tx<Any[]>`
+      select o.id as opportunity_id, o.next_action, o.next_action_due, o.monetary_value, o.assigned_ghl_user_id, ct.id, ct.full_name, ct.email, ct.phone
+      from opportunities o left join contacts ct on ct.id = o.contact_id
+      where o.location_id = ${locationId} and o.status = 'open' and o.next_action_due < ${now}`) {
+      c.push({
+        kind: "overdue_follow_up", dedupe: `followup:${r.opportunity_id}:${new Date(r.next_action_due).getTime()}`,
+        title: `Follow up with ${name(r)}`, action: r.next_action ?? "Complete the planned next step and set a new one.",
+        dueAt: new Date(r.next_action_due), contactId: r.id ?? null, opportunityId: r.opportunity_id,
+        ownerGhlUserId: r.assigned_ghl_user_id, value: Number(r.monetary_value),
+      });
+    }
+
+    // 8. Estimates sitting 3+ days without movement.
+    for (const r of await tx<Any[]>`
+      select o.id as opportunity_id, o.stage_entered_at, o.monetary_value, o.assigned_ghl_user_id, ct.id, ct.full_name, ct.email, ct.phone
+      from opportunities o join pipeline_stages s on s.id = o.stage_id left join contacts ct on ct.id = o.contact_id
+      where o.location_id = ${locationId} and o.status = 'open'
+        and s.steady_stage in ('estimate_sent', 'follow_up_required', 'financing_pending')
+        and o.stage_entered_at < ${now}::timestamptz - interval '3 days' and o.next_action_due is null`) {
+      c.push({
+        kind: "estimate_follow_up", dedupe: `estimate:${r.opportunity_id}:${new Date(r.stage_entered_at).getTime()}`,
+        title: `Check in on ${name(r)}'s estimate`,
+        action: "Ask whether they have questions about the recommendation; mention financing only if it is relevant.",
+        dueAt: new Date(new Date(r.stage_entered_at).getTime() + 3 * 86400_000), contactId: r.id ?? null,
+        opportunityId: r.opportunity_id, ownerGhlUserId: r.assigned_ghl_user_id, value: Number(r.monetary_value),
+      });
+    }
+
+    const owners = new Map<string, string>();
+    for (const g of await tx<{ ghl_id: string; profile_id: string }[]>`
+      select ghl_id, profile_id from ghl_users where location_id = ${locationId} and profile_id is not null`) owners.set(g.ghl_id, g.profile_id);
+
+    const keys: string[] = [];
+    for (const t of c) {
+      const { score, reasons } = scoreTask({ kind: t.kind, dueAt: t.dueAt, now, text: t.text, potentialValue: t.value });
+      keys.push(t.dedupe);
+      await tx`
+        insert into tasks (location_id, kind, title, recommended_action, priority_score, priority_reasons, owner_id, owner_ghl_user_id,
+          due_at, contact_id, opportunity_id, appointment_id, potential_value, dedupe_key)
+        values (${locationId}, ${t.kind}, ${t.title}, ${t.action}, ${score}, ${reasons},
+          ${t.ownerGhlUserId ? owners.get(t.ownerGhlUserId) ?? null : null}, ${t.ownerGhlUserId}, ${t.dueAt}, ${t.contactId},
+          ${t.opportunityId ?? null}, ${t.appointmentId ?? null}, ${t.value ?? null}, ${t.dedupe})
+        on conflict (location_id, dedupe_key) do update set
+          title = excluded.title, recommended_action = excluded.recommended_action, priority_score = excluded.priority_score,
+          priority_reasons = excluded.priority_reasons, owner_id = coalesce(tasks.owner_id, excluded.owner_id), due_at = excluded.due_at,
+          status = case when tasks.status = 'resolved' then 'open'
+                        when tasks.status = 'snoozed' and tasks.snoozed_until < ${now} then 'open' else tasks.status end`;
+    }
+    const resolved = await tx`
+      update tasks set status = 'resolved', completed_at = ${now}
+      where location_id = ${locationId} and status in ('open', 'snoozed') and not (dedupe_key = any(${keys}))
+      returning id`;
+    return { open: keys.length, resolved: resolved.length };
+  });
+}

@@ -1,0 +1,99 @@
+import Link from "next/link";
+import { requirePage } from "@/lib/auth/context";
+import { withUser } from "@/lib/db";
+import { Badge, Card, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/basic";
+import { ago, displayName } from "@/lib/server/format";
+import { LeadFilters, NewLeadButton, LeadRowActions } from "./client";
+
+export const metadata = { title: "Leads" };
+
+type Row = {
+  id: string; full_name: string | null; email: string | null; phone: string | null; source: string | null; created: Date;
+  first_contacted_at: Date | null; assigned_ghl_user_id: string | null; owner_name: string | null; dnd: boolean;
+  first_campaign: string | null; booked: boolean; stage: string | null; sync_state: string;
+};
+
+const STATUS = ["all", "uncontacted", "contacted", "booked"] as const;
+
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const ctx = await requirePage("leads.view");
+  const sp = await searchParams;
+  const status = (STATUS as readonly string[]).includes(sp.status ?? "") ? sp.status! : "all";
+  const days = [7, 30, 90, 365].includes(Number(sp.days)) ? Number(sp.days) : 30;
+  const q = (sp.q ?? "").trim().slice(0, 80);
+  const source = (sp.source ?? "").slice(0, 80);
+  const like = `%${q.replace(/[%_\\]/g, (m) => "\\" + m)}%`;
+
+  const { rows, sources, users } = await withUser(ctx.userId, async (tx) => {
+    const rows = await tx<Row[]>`
+      select c.id, c.full_name, c.email::text, c.phone, c.source, coalesce(c.ghl_created_at, c.created_at) as created,
+        c.first_contacted_at, c.assigned_ghl_user_id, u.name as owner_name, c.dnd, a.first_campaign, c.sync_state,
+        exists (select 1 from appointments ap where ap.contact_id = c.id and ap.status <> 'invalid') as booked,
+        (select s.name from opportunities o join pipeline_stages s on s.id = o.stage_id where o.contact_id = c.id order by o.updated_at desc limit 1) as stage
+      from contacts c
+      left join ghl_users u on u.location_id = c.location_id and u.ghl_id = c.assigned_ghl_user_id
+      left join lead_attribution a on a.contact_id = c.id
+      where c.location_id = ${ctx.location.id} and c.lifecycle = 'lead'
+        and coalesce(c.ghl_created_at, c.created_at) > now() - make_interval(days => ${days})
+        and (${q} = '' or c.full_name ilike ${like} or c.email::text ilike ${like} or c.phone ilike ${like})
+        and (${source} = '' or c.source = ${source})
+        and (${status} = 'all'
+          or (${status} = 'uncontacted' and c.first_contacted_at is null)
+          or (${status} = 'contacted' and c.first_contacted_at is not null)
+          or (${status} = 'booked' and exists (select 1 from appointments ap where ap.contact_id = c.id and ap.status <> 'invalid')))
+      order by created desc limit 300`;
+    const sources = await tx<{ source: string }[]>`
+      select distinct source from contacts where location_id = ${ctx.location.id} and source is not null order by source limit 50`;
+    const users = await tx<{ ghl_id: string; name: string | null }[]>`select ghl_id, name from ghl_users where location_id = ${ctx.location.id} order by name`;
+    return { rows, sources: sources.map((s) => s.source), users };
+  });
+
+  const canEdit = ctx.permissions.has("leads.edit");
+  return (
+    <div>
+      <PageHeader
+        title="Leads"
+        description={`${rows.length} lead${rows.length === 1 ? "" : "s"} in the last ${days} days`}
+        actions={canEdit ? <NewLeadButton /> : undefined}
+      />
+      <LeadFilters status={status} days={days} q={q} source={source} sources={sources} />
+      {rows.length === 0 ? (
+        <EmptyState title="No leads match these filters" body="New leads from GoHighLevel appear here automatically once the integration is connected." />
+      ) : (
+        <Card>
+          <Table>
+            <thead>
+              <tr><Th>Lead</Th><Th>Source</Th><Th>Created</Th><Th>First contact</Th><Th>Owner</Th><Th>Stage</Th>{canEdit && <Th className="text-right">Actions</Th>}</tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const respMin = r.first_contacted_at ? (new Date(r.first_contacted_at).getTime() - new Date(r.created).getTime()) / 60000 : null;
+                return (
+                  <tr key={r.id} className="hover:bg-surface-muted/50">
+                    <Td>
+                      <Link href={`/customers/${r.id}`} className="font-medium hover:underline">{displayName(r)}</Link>
+                      <div className="text-[12px] text-muted">{[r.phone, r.email].filter(Boolean).join(" · ")}</div>
+                      <div className="mt-0.5 flex gap-1">
+                        {r.dnd && <Badge tone="danger">Opted out</Badge>}
+                        {r.sync_state === "pending_push" && <Badge tone="warning">Sending to GHL</Badge>}
+                        {r.sync_state === "push_failed" && <Badge tone="danger">Not in GHL</Badge>}
+                      </div>
+                    </Td>
+                    <Td><div>{r.source ?? <span className="text-muted">Unknown</span>}</div>{r.first_campaign && <div className="text-[12px] text-muted">{r.first_campaign}</div>}</Td>
+                    <Td className="tabular whitespace-nowrap">{ago(r.created)}</Td>
+                    <Td className="whitespace-nowrap">
+                      {respMin === null ? <Badge tone="warning">Not contacted</Badge> : <span className="tabular">{respMin < 60 ? `${Math.max(0, Math.round(respMin))} min` : `${Math.round(respMin / 60)} h`}</span>}
+                    </Td>
+                    <Td>{r.owner_name ?? <span className="text-muted">Unassigned</span>}</Td>
+                    <Td>{r.booked ? <Badge tone="success">Test booked</Badge> : r.stage ?? <span className="text-muted">—</span>}</Td>
+                    {canEdit && <Td className="text-right"><LeadRowActions contactId={r.id} owner={r.assigned_ghl_user_id} users={users} /></Td>}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+    </div>
+  );
+}
