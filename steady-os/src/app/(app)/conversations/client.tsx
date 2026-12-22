@@ -1,10 +1,17 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/basic";
 import { report } from "@/components/ui/toast";
 import { addNote, sendReply, updateConversation } from "@/lib/server/mutations";
+
+/** Message history, opened at the newest message and kept there as new ones arrive. */
+export function MessageList({ count, className, children }: { count: number; className?: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLOListElement>(null);
+  useEffect(() => { ref.current?.scrollTo({ top: ref.current.scrollHeight }); }, [count]);
+  return <ol ref={ref} className={className}>{children}</ol>;
+}
 
 export function ReplyBox({ conversationId, hasPhone, hasEmail, optedOut }: { conversationId: string; hasPhone: boolean; hasEmail: boolean; optedOut: boolean }) {
   const router = useRouter();
@@ -29,10 +36,10 @@ export function ReplyBox({ conversationId, hasPhone, hasEmail, optedOut }: { con
         {channel === "email" && <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" className="h-8" maxLength={200} aria-label="Subject" />}
         {channel === "sms" && <span className="tabular ml-auto text-[11.5px] text-muted">{body.length}/1600</span>}
       </div>
-      <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} maxLength={1600} placeholder="Write a reply…" aria-label="Reply"
+      <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} maxLength={1600} placeholder="Write a reply…" aria-label="Reply"
         onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && body.trim()) send(); }} />
       <div className="flex items-center justify-between">
-        <span className="text-[11.5px] text-muted">Sent through GoHighLevel · ⌘↵ to send</span>
+        <span className="text-[11.5px] text-muted">Sent through GoHighLevel<span className="hidden md:inline"> · ⌘↵ to send</span></span>
         <Button size="sm" disabled={pending || !body.trim()} onClick={send}>{pending ? "Sending…" : "Send"}</Button>
       </div>
     </div>

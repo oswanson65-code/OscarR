@@ -7,8 +7,9 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { requireAction, AuthzError } from "@/lib/auth/context";
-import { withUser } from "@/lib/db";
-import { enqueue } from "@/lib/jobs/queue";
+import { withSystem, withUser } from "@/lib/db";
+import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
+import { ensureConversation } from "@/lib/ghl/store";
 import { normalizePhone } from "@/lib/ghl/mappers";
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
@@ -60,7 +61,7 @@ export async function createLead(_: ActionResult | null, form: FormData): Promis
     });
     if ("dupe" in id) return { ok: false, error: "A contact with that phone or email already exists. Open it from search instead." };
     if (!ctx.location.isDemo) await enqueue("ghl.push.contact", { contactId: id.id }, { locationId: ctx.location.id, idempotencyKey: `push.contact:${id.id}` });
-    await enqueue("actions.recompute", {}, { locationId: ctx.location.id, idempotencyKey: `actions:${ctx.location.id}:${Date.now()}` });
+    await enqueueRecompute(ctx.location.id);
     revalidatePath("/leads");
     return { ok: true, message: "Lead created" + (ctx.location.isDemo ? " (demo location, not sent to GoHighLevel)" : " and queued for GoHighLevel") };
   } catch (e) {
@@ -72,18 +73,92 @@ export async function logContactAttempt(contactId: string, outcome: "no_answer" 
   try {
     const ctx = await requireAction("leads.edit");
     const id = z.string().uuid().parse(contactId);
+    z.enum(["no_answer", "left_voicemail", "reached"]).parse(outcome);
     const label = { no_answer: "Call attempt: no answer", left_voicemail: "Call attempt: left voicemail", reached: "Call: reached the customer" }[outcome];
     await withUser(ctx.userId, async (tx) => {
       const [c] = await tx<{ location_id: string }[]>`select location_id from contacts where id = ${id}`;
       if (!c) throw new AuthzError("Contact not found.");
       await tx`insert into internal_notes (location_id, contact_id, body, author_id) values (${c.location_id}, ${id}, ${label}, ${ctx.userId})`;
+      await tx`insert into contact_attempts (location_id, contact_id, outcome, author_id) values (${c.location_id}, ${id}, ${outcome}, ${ctx.userId})`;
       await tx`update contacts set first_contacted_at = coalesce(first_contacted_at, now()) where id = ${id}`;
+      // The call this contact was on the list for has been made.
+      await tx`update tasks set status = 'done', completed_by = ${ctx.userId}, completed_at = now()
+        where contact_id = ${id} and status in ('open', 'snoozed') and kind in ('new_lead', 'call_again', 'missed_call', 'hot_lead')`;
       await tx`select write_audit(${c.location_id}, 'contact.attempt', 'contact', ${id}, null, ${tx.json({ outcome })}, ${await ip()})`;
     });
-    await enqueue("actions.recompute", {}, { locationId: ctx.location.id, idempotencyKey: `actions:${ctx.location.id}:${Date.now()}` });
+    await enqueueRecompute(ctx.location.id);
     revalidatePath("/leads");
+    revalidatePath("/actions");
     revalidatePath(`/customers/${id}`);
-    return { ok: true, message: "Logged" };
+    return { ok: true, message: outcome === "reached" ? "Logged: reached" : "Logged. They come back on the list for the next call." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Sets a contact aside as "not a lead" (or brings it back). Nothing changes in GoHighLevel. */
+export async function setLeadStatus(contactId: string, isLead: boolean): Promise<ActionResult> {
+  try {
+    const ctx = await requireAction("leads.edit");
+    const id = z.string().uuid().parse(contactId);
+    const next = z.boolean().parse(isLead) ? "lead" : "not_lead";
+    await withUser(ctx.userId, async (tx) => {
+      const [c] = await tx<{ location_id: string; lifecycle: string }[]>`select location_id, lifecycle from contacts where id = ${id} for update`;
+      if (!c) throw new AuthzError("Contact not found.");
+      if (c.lifecycle === "archived") throw new AuthzError("This contact was deleted in GoHighLevel.");
+      await tx`update contacts set lifecycle = ${next}, lifecycle_source = 'manual', lifecycle_reason = ${isLead ? null : "Set by your team"} where id = ${id}`;
+      if (!isLead) {
+        await tx`update tasks set status = 'dismissed', completed_at = now() where contact_id = ${id} and status in ('open', 'snoozed')`;
+      }
+      await tx`select write_audit(${c.location_id}, 'contact.lifecycle', 'contact', ${id}, ${tx.json({ lifecycle: c.lifecycle })}, ${tx.json({ lifecycle: next })}, ${await ip()})`;
+    });
+    await enqueueRecompute(ctx.location.id);
+    for (const p of ["/leads", "/actions", "/dashboard", "/conversations", `/customers/${id}`]) revalidatePath(p);
+    return { ok: true, message: isLead ? "Moved back to leads" : "Set aside. It no longer counts as a lead." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+const spendSchema = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Pick a month"),
+  source: z.string().trim().min(1, "Pick a source").max(80),
+  campaign: z.string().trim().max(120).default(""),
+  amount: z.coerce.number({ message: "Enter an amount" }).min(0, "Spend can't be negative").max(10_000_000),
+});
+
+/** Saves what a lead source cost in one month. Saving the same source, campaign and month again replaces it. */
+export async function saveSpend(input: z.input<typeof spendSchema>): Promise<ActionResult> {
+  try {
+    const ctx = await requireAction("marketing.view");
+    const v = spendSchema.parse(input);
+    await withUser(ctx.userId, async (tx) => {
+      await tx`insert into marketing_spend (location_id, month, source, campaign, amount, updated_by)
+        values (${ctx.location.id}, ${`${v.month}-01`}, ${v.source}, ${v.campaign}, ${v.amount}, ${ctx.userId})
+        on conflict (location_id, month, source, campaign) do update set amount = excluded.amount, updated_by = excluded.updated_by, updated_at = now()`;
+      await tx`select write_audit(${ctx.location.id}, 'marketing.spend', 'marketing_spend', ${v.source}, null, ${tx.json(v)}, ${await ip()})`;
+    });
+    revalidatePath("/sources");
+    revalidatePath("/dashboard");
+    return { ok: true, message: "Spend saved" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteSpend(id: string): Promise<ActionResult> {
+  try {
+    const ctx = await requireAction("marketing.view");
+    const rid = z.string().uuid().parse(id);
+    await withUser(ctx.userId, async (tx) => {
+      const [r] = await tx<{ source: string; month: string; amount: number }[]>`
+        delete from marketing_spend where id = ${rid} and location_id = ${ctx.location.id} returning source, month::text, amount::float`;
+      if (!r) throw new AuthzError("That entry is already gone.");
+      await tx`select write_audit(${ctx.location.id}, 'marketing.spend_delete', 'marketing_spend', ${rid}, ${tx.json(r)}, null, ${await ip()})`;
+    });
+    revalidatePath("/sources");
+    revalidatePath("/dashboard");
+    return { ok: true, message: "Entry removed" };
   } catch (e) {
     return fail(e);
   }
@@ -156,7 +231,7 @@ export async function moveOpportunity(opportunityId: string, stageId: string): P
     if (out.changed && out.ghl && !ctx.location.isDemo) {
       await enqueue("ghl.push.opportunity", { opportunityId: id }, { locationId: ctx.location.id });
     }
-    if (out.changed) await enqueue("actions.recompute", {}, { locationId: ctx.location.id, idempotencyKey: `actions:${ctx.location.id}:${Date.now()}` });
+    if (out.changed) await enqueueRecompute(ctx.location.id);
     revalidatePath("/pipeline");
     return { ok: true };
   } catch (e) {
@@ -171,11 +246,26 @@ export async function setNextAction(opportunityId: string, text: string, due: st
     const t = z.string().trim().max(300).parse(text);
     const d = due ? z.coerce.date().parse(due) : null;
     await withUser(ctx.userId, (tx) => tx`update opportunities set next_action = ${t || null}, next_action_due = ${d} where id = ${id}`);
-    await enqueue("actions.recompute", {}, { locationId: ctx.location.id, idempotencyKey: `actions:${ctx.location.id}:${Date.now()}` });
+    await enqueueRecompute(ctx.location.id);
     revalidatePath("/pipeline");
     return { ok: true, message: "Next action saved" };
   } catch (e) {
     return fail(e);
+  }
+}
+
+/** Finds the contact's conversation, or starts an empty one so a first text can be sent from here. */
+export async function openConversation(contactId: string): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  try {
+    const ctx = await requireAction("conversations.reply");
+    const id = z.string().uuid().parse(contactId);
+    // Read as the user first: row-level security decides whether they may see this contact at all.
+    const [c] = await withUser(ctx.userId, (tx) => tx<{ location_id: string }[]>`select location_id from contacts where id = ${id} and location_id = ${ctx.location.id}`);
+    if (!c) throw new AuthzError("Contact not found.");
+    return { ok: true, id: await withSystem((tx) => ensureConversation(tx, c.location_id, null, id)) };
+  } catch (e) {
+    const r = fail(e);
+    return r.ok ? { ok: false, error: "Something went wrong." } : r;
   }
 }
 
@@ -213,7 +303,7 @@ export async function sendReply(input: z.input<typeof replySchema>): Promise<Act
     });
     if ("blocked" in res) return { ok: false, error: res.blocked! };
     if (!ctx.location.isDemo) await enqueue("ghl.send.message", { messageId: res.id }, { locationId: ctx.location.id, idempotencyKey: `send:${res.id}` });
-    await enqueue("actions.recompute", {}, { locationId: ctx.location.id, idempotencyKey: `actions:${ctx.location.id}:${Date.now()}` });
+    await enqueueRecompute(ctx.location.id);
     revalidatePath("/conversations");
     return { ok: true, message: ctx.location.isDemo ? "Saved (demo location: not sent)" : "Sending through GoHighLevel" };
   } catch (e) {
@@ -230,7 +320,7 @@ export async function updateConversation(conversationId: string, patch: { status
       if (p.status) await tx`update conversations set status = ${p.status}, unread_count = case when ${p.status} = 'resolved' then 0 else unread_count end where id = ${id}`;
       if (p.assignedTo !== undefined) await tx`update conversations set assigned_to = ${p.assignedTo} where id = ${id}`;
     });
-    await enqueue("actions.recompute", {}, { locationId: ctx.location.id, idempotencyKey: `actions:${ctx.location.id}:${Date.now()}` });
+    await enqueueRecompute(ctx.location.id);
     revalidatePath("/conversations");
     return { ok: true };
   } catch (e) {
@@ -261,6 +351,8 @@ export async function refreshActions(): Promise<ActionResult> {
   try {
     const ctx = await requireAction("actions.view");
     const { recomputeActions } = await import("@/lib/actions/engine");
+    const { reclassifyContacts } = await import("@/lib/leads/reclassify");
+    await reclassifyContacts(ctx.location.id);
     await recomputeActions(ctx.location.id);
     revalidatePath("/actions");
     return { ok: true, message: "Action list refreshed" };

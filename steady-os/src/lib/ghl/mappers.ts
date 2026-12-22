@@ -280,6 +280,7 @@ export function guessSteadyStage(name: string): SteadyStage | null {
     [/estimate|proposal|quote/, "estimate_sent"],
     [/follow/, "follow_up_required"],
     [/financ/, "financing_pending"],
+    [/past customer|cold lead|win ?back|reactivat/, "long_term_nurture"],
     [/active customer|customer/, "active_customer"],
     [/won|sold|closed won/, "closed_won"],
     [/lost|closed lost|dead/, "closed_lost"],
@@ -287,4 +288,12 @@ export function guessSteadyStage(name: string): SteadyStage | null {
   ];
   for (const [re, stage] of rules) if (re.test(n)) return stage;
   return null;
+}
+
+/** How well a pipeline covers the sale from new lead to won. The highest score becomes the main pipeline. */
+export function mainPipelineScore(name: string, stages: string[]): number {
+  const steps = new Set(stages.map(guessSteadyStage));
+  const core: SteadyStage[] = ["new_lead", "contacted", "water_test_booked", "water_test_completed", "estimate_sent", "closed_won"];
+  const score = core.filter((s) => steps.has(s)).length;
+  return /example|reactivat|win ?back|marketing/i.test(name) ? score - 6 : score;
 }

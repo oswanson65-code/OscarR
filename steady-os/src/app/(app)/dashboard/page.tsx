@@ -8,6 +8,7 @@ import { COMPUTE, previousRange } from "@/lib/metrics/registry";
 import { resolveRange, PRESETS } from "@/lib/metrics/range";
 import { Badge, Card } from "@/components/ui/basic";
 import { cn } from "@/lib/ui/cn";
+import { AutoRefresh } from "@/components/shell/auto-refresh";
 import { HeroChart, type DayPoint } from "./hero-chart";
 import { GrowthSimulator } from "./simulator";
 import { RangePicker } from "./range-picker";
@@ -27,13 +28,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     const prevR = previousRange(range);
     const targets = Object.fromEntries((await tx<{ metric_id: string; target: number }[]>`
       select metric_id, target::float from metric_targets where location_id = ${loc} and period = 'month'`).map((t) => [t.metric_id, t.target]));
-    const values: Value[] = [];
-    for (const def of METRICS.filter((m) => m.status === "live")) {
+    // Sent together on one connection, so the page waits for one round trip instead of one per number.
+    const values: Value[] = await Promise.all(METRICS.filter((m) => m.status === "live").map(async (def) => {
       const fn = COMPUTE[def.id];
-      const value = await fn(tx, loc, range);
-      const prev = def.snapshot ? null : await fn(tx, loc, prevR);
-      values.push({ def, value, prev, target: targets[def.id] ?? null });
-    }
+      const [value, prev] = await Promise.all([fn(tx, loc, range), def.snapshot ? null : fn(tx, loc, prevR)]);
+      return { def, value, prev, target: targets[def.id] ?? null };
+    }));
     // One row per local calendar day in the range: new leads and booked (won) value.
     const days = await tx<DayPoint[]>`
       with d as (
@@ -42,7 +42,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                                interval '1 day') as day
       )
       select to_char(d.day, 'YYYY-MM-DD') as day,
-        (select count(*) from contacts c where c.location_id = ${loc} and c.lifecycle <> 'archived'
+        (select count(*) from contacts c where c.location_id = ${loc} and c.lifecycle not in ('archived', 'not_lead')
            and coalesce(c.ghl_created_at, c.created_at) >= (d.day at time zone ${tz})
            and coalesce(c.ghl_created_at, c.created_at) < ((d.day + interval '1 day') at time zone ${tz}))::int as leads,
         (select coalesce(sum(o.monetary_value), 0) from opportunities o where o.location_id = ${loc} and o.status = 'won'
@@ -51,12 +51,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     // Actual 90-day rates to seed the growth simulator.
     const now = requestNow();
     const ninety = { from: new Date(now - 90 * 86400_000), to: new Date(now) };
-    const actual = {
-      bookingRate: await COMPUTE.booking_rate(tx, loc, ninety),
-      showRate: await COMPUTE.show_rate(tx, loc, ninety),
-      closeRate: await COMPUTE.close_rate(tx, loc, ninety),
-      avgSale: await COMPUTE.avg_won_value(tx, loc, ninety),
-    };
+    const [bookingRate, showRate, closeRate, avgSale, costPerLead, [costs]] = await Promise.all([
+      COMPUTE.booking_rate(tx, loc, ninety), COMPUTE.show_rate(tx, loc, ninety), COMPUTE.close_rate(tx, loc, ninety), COMPUTE.avg_won_value(tx, loc, ninety),
+      COMPUTE.cost_per_lead(tx, loc, ninety), tx<{ install: number | null }[]>`select direct_cost_per_install::float as install from locations where id = ${loc}`,
+    ]);
+    const actual = { bookingRate, showRate, closeRate, avgSale, costPerLead, directCostPerInstall: costs.install };
     const [{ n: openTasks }] = await tx<{ n: number }[]>`select count(*)::int as n from tasks where location_id = ${loc} and status = 'open'`;
     const [{ connected }] = await tx<{ connected: boolean }[]>`
       select exists (select 1 from locations where id = ${loc} and ghl_location_id is not null) as connected`;
@@ -73,6 +72,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-5 md:space-y-6">
+      <AutoRefresh seconds={300} />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="text-[13px] font-medium text-muted">{ctx.location.name}</p>
@@ -100,6 +100,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
         {["total_leads", "close_rate", "avg_won_value", "open_pipeline"].filter((id) => v[id]).map((id) => <MetricTile key={id} v={v[id]} href={qs(id)} />)}
       </div>
+
+      {v.ad_spend?.value != null && ctx.permissions.has("marketing.view") && (
+        <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
+          {["ad_spend", "cost_per_lead", "cac"].map((id) => <MetricTile key={id} v={v[id]} href={qs(id)} />)}
+          <Link href="/sources" className="group flex flex-col justify-between rounded-2xl border bg-surface p-4 shadow-card transition-colors hover:border-primary/40 md:p-5">
+            <span className="text-[12.5px] font-medium text-muted">Profit by lead source</span>
+            <span className="mt-2 flex items-center gap-1 text-[15px] font-semibold text-primary">See which ads pay <ArrowUpRight className="size-4" /></span>
+          </Link>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -147,7 +157,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <span className="grid size-8 place-items-center rounded-lg bg-surface-muted text-muted"><Plug className="size-4" /></span>
           <span className="min-w-0 flex-1">
             <span className="block text-[14px] font-medium">{pending.length} more metrics unlock with integrations</span>
-            <span className="block text-[12.5px] text-muted">Collected revenue, ad spend, profit and more. Hidden until real data exists, so nothing reads as a fake zero.</span>
+            <span className="block text-[12.5px] text-muted">Collected revenue, recurring revenue, net profit and more. Hidden until real data exists, so nothing reads as a fake zero.</span>
           </span>
           <span className="text-[12.5px] font-medium text-primary group-open:hidden">Show</span>
           <span className="hidden text-[12.5px] font-medium text-primary group-open:inline">Hide</span>

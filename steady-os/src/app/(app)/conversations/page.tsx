@@ -1,10 +1,14 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { requirePage } from "@/lib/auth/context";
 import { withUser } from "@/lib/db";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui/basic";
 import { ago, displayName, inTz } from "@/lib/server/format";
 import { cn } from "@/lib/ui/cn";
-import { ConversationActions, NoteBox, ReplyBox } from "./client";
+import { ArrowLeft } from "lucide-react";
+import { CallButton, LeadStatusButton } from "@/components/crm/contact-actions";
+import { AutoRefresh } from "@/components/shell/auto-refresh";
+import { ConversationActions, MessageList, NoteBox, ReplyBox } from "./client";
 
 export const metadata = { title: "Conversations" };
 
@@ -13,6 +17,8 @@ type ListRow = { id: string; contact_id: string | null; full_name: string | null
 export default async function ConversationsPage({ searchParams }: { searchParams: Promise<{ c?: string; f?: string }> }) {
   const ctx = await requirePage("conversations.view");
   const { c, f = "open" } = await searchParams;
+  // On a phone the list and the conversation are separate screens, so only an explicit choice opens (and reads) one.
+  const picked = !!c && /^[0-9a-f-]{36}$/i.test(c);
   const filter = ["open", "unread", "mine", "resolved", "all"].includes(f) ? f : "open";
 
   const data = await withUser(ctx.userId, async (tx) => {
@@ -22,15 +28,15 @@ export default async function ConversationsPage({ searchParams }: { searchParams
       from conversations cv left join contacts ct on ct.id = cv.contact_id left join profiles p on p.id = cv.assigned_to
       where cv.location_id = ${ctx.location.id} and cv.last_message_at is not null
         and (${filter} = 'all'
-          or (${filter} = 'open' and cv.status = 'open')
+          or (${filter} = 'open' and cv.status = 'open' and ct.lifecycle is distinct from 'not_lead')
           or (${filter} = 'resolved' and cv.status = 'resolved')
-          or (${filter} = 'unread' and cv.unread_count > 0)
+          or (${filter} = 'unread' and cv.unread_count > 0 and ct.lifecycle is distinct from 'not_lead')
           or (${filter} = 'mine' and cv.assigned_to = ${ctx.userId}))
       order by cv.last_message_at desc limit 200`;
-    const activeId = c && /^[0-9a-f-]{36}$/i.test(c) ? c : list[0]?.id;
+    const activeId = picked ? c : list[0]?.id;
     if (!activeId) return { list, active: null };
-    const [conv] = await tx<(ListRow & { dnd: boolean; assigned_to: string | null })[]>`
-      select cv.id, cv.contact_id, ct.full_name, ct.email::text, ct.phone, cv.status, cv.assigned_to, ct.dnd
+    const [conv] = await tx<(ListRow & { dnd: boolean; assigned_to: string | null; lifecycle: string | null })[]>`
+      select cv.id, cv.contact_id, ct.full_name, ct.email::text, ct.phone, cv.status, cv.assigned_to, ct.dnd, ct.lifecycle
       from conversations cv left join contacts ct on ct.id = cv.contact_id where cv.id = ${activeId}`;
     if (!conv) return { list, active: null };
     const messages = await tx<{ id: string; kind: string; channel: string; direction: string; body: string | null; subject: string | null; status: string | null; at: Date; author: string | null; duration: number | null }[]>`
@@ -47,7 +53,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
       order by p.full_name`;
     const [nextAppt] = await tx<{ starts_at: Date; status: string; kind: string }[]>`
       select starts_at, status, kind from appointments where contact_id = ${conv.contact_id} and starts_at > now() and status in ('booked', 'confirmed') order by starts_at limit 1`;
-    if (conv.contact_id) await tx`update conversations set unread_count = 0 where id = ${activeId} and unread_count > 0`;
+    if (picked && conv.contact_id) await tx`update conversations set unread_count = 0 where id = ${activeId} and unread_count > 0`;
     return { list, active: { conv, messages, team, nextAppt } };
   });
 
@@ -56,9 +62,10 @@ export default async function ConversationsPage({ searchParams }: { searchParams
 
   return (
     <div>
-      <PageHeader title="Conversations" description="SMS, email and call history synced from GoHighLevel. Replies are sent through GoHighLevel." />
-      <Card className="grid h-[calc(100vh-190px)] min-h-[520px] grid-cols-1 overflow-hidden md:grid-cols-[320px_1fr] xl:grid-cols-[320px_1fr_280px]">
-        <aside className={cn("flex min-h-0 flex-col border-r", data.active && "hidden md:flex")}>
+      <AutoRefresh seconds={30} />
+      <div className={cn(picked && "max-md:sr-only")}><PageHeader title="Conversations" description="Texts, emails and calls. Replies go out through GoHighLevel." /></div>
+      <Card className={cn("grid min-h-[420px]", picked ? "h-[calc(100dvh-190px)]" : "h-[calc(100dvh-280px)] md:h-[calc(100dvh-190px)]", " grid-cols-1 overflow-hidden md:grid-cols-[320px_1fr] xl:grid-cols-[320px_1fr_280px]")}>
+        <aside className={cn("flex min-h-0 flex-col border-r", picked && data.active && "hidden md:flex")}>
           <nav className="flex gap-1 overflow-x-auto border-b p-2 text-[12.5px]" aria-label="Conversation filters">
             {filters.map(([k, l]) => (
               <Link key={k} href={`/conversations?f=${k}`} className={cn("whitespace-nowrap rounded px-2 py-1", filter === k ? "bg-surface-muted font-medium" : "text-muted hover:text-foreground")}>{l}</Link>
@@ -84,17 +91,18 @@ export default async function ConversationsPage({ searchParams }: { searchParams
           </ul>
         </aside>
         {data.active ? (
-          <>
-            <section className="flex min-h-0 flex-col">
-              <header className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
-                <div className="min-w-0">
-                  <Link href={`/conversations?f=${filter}`} className="mr-2 text-[12px] text-primary md:hidden">← Back</Link>
-                  <span className="font-medium">{displayName(data.active.conv)}</span>
-                  {data.active.conv.dnd && <Badge tone="danger" className="ml-2">Opted out</Badge>}
+          <Fragment key={data.active.conv.id}>
+            <section className={cn("min-h-0 min-w-0 flex-col", picked ? "flex" : "hidden md:flex")}>
+              <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-4 py-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Link href={`/conversations?f=${filter}`} className="-ml-2 rounded-full p-2 text-primary md:hidden" aria-label="Back to all conversations"><ArrowLeft className="size-5" /></Link>
+                  {data.active.conv.contact_id ? <Link href={`/customers/${data.active.conv.contact_id}`} className="truncate font-medium hover:underline">{displayName(data.active.conv)}</Link> : <span className="font-medium">{displayName(data.active.conv)}</span>}
+                  {data.active.conv.phone && <CallButton phone={data.active.conv.phone} name={displayName(data.active.conv)} variant="secondary" />}
+                  {data.active.conv.dnd && <Badge tone="danger">Opted out</Badge>}
                 </div>
                 {canReply && <ConversationActions id={data.active.conv.id} status={data.active.conv.status} assignedTo={data.active.conv.assigned_to} team={data.active.team} />}
               </header>
-              <ol className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-background/50 p-4">
+              <MessageList count={data.active.messages.length} className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-background/50 p-4">
                 {data.active.messages.map((m) => (
                   <li key={m.id} className={cn("flex", m.direction === "outbound" ? "justify-end" : m.kind === "note" ? "justify-center" : "justify-start")}>
                     <div className={cn("max-w-[78%] rounded-lg px-3 py-2 text-[13px]",
@@ -111,12 +119,12 @@ export default async function ConversationsPage({ searchParams }: { searchParams
                       )}
                       <div className={cn("mt-1 text-[10.5px]", m.direction === "outbound" ? "opacity-75" : "text-muted")}>
                         {m.kind === "message" && `${m.channel.toUpperCase()} · `}{inTz(m.at, ctx.location.timezone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-                        {m.status && ["pending", "failed", "blocked_dnd", "demo_not_sent"].includes(m.status) && ` · ${m.status.replace(/_/g, " ")}`}
+                        {m.status && ["pending", "sending", "failed", "unconfirmed", "blocked_dnd", "demo_not_sent"].includes(m.status) && ` · ${m.status === "unconfirmed" ? "delivery not confirmed, check GoHighLevel before resending" : m.status.replace(/_/g, " ")}`}
                       </div>
                     </div>
                   </li>
                 ))}
-              </ol>
+              </MessageList>
               {canReply && data.active.conv.contact_id && (
                 <ReplyBox conversationId={data.active.conv.id} hasPhone={!!data.active.conv.phone} hasEmail={!!data.active.conv.email} optedOut={data.active.conv.dnd} />
               )}
@@ -127,15 +135,18 @@ export default async function ConversationsPage({ searchParams }: { searchParams
               <div className="text-muted">{data.active.conv.phone}</div>
               <div className="text-muted">{data.active.conv.email}</div>
               {data.active.conv.contact_id && <Link href={`/customers/${data.active.conv.contact_id}`} className="mt-2 inline-block text-primary hover:underline">Open full profile</Link>}
+              {data.active.conv.contact_id && ctx.permissions.has("leads.edit") && (data.active.conv.lifecycle === "lead" || data.active.conv.lifecycle === "not_lead") && (
+                <LeadStatusButton contactId={data.active.conv.contact_id} isLead={data.active.conv.lifecycle === "lead"} className="-ml-3 mt-1 flex text-muted" />
+              )}
               <h2 className="mb-1 mt-5 text-[12px] font-medium uppercase tracking-wide text-muted">Next appointment</h2>
               {data.active.nextAppt ? (
                 <div>{inTz(data.active.nextAppt.starts_at, ctx.location.timezone, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · {data.active.nextAppt.status}</div>
               ) : <div className="text-muted">None scheduled. Book from the GoHighLevel calendar.</div>}
               {data.active.conv.contact_id && <div className="mt-5"><NoteBox contactId={data.active.conv.contact_id} /></div>}
             </aside>
-          </>
+          </Fragment>
         ) : (
-          <div className="grid place-items-center p-6"><EmptyState title="No conversation selected" body="Conversations appear once GoHighLevel is connected and messages sync." /></div>
+          <div className={cn("place-items-center p-6 md:grid", data.list.length > 0 ? "hidden" : "grid")}><EmptyState title="No conversation selected" body="Conversations appear once GoHighLevel is connected and messages sync." /></div>
         )}
       </Card>
     </div>

@@ -7,8 +7,15 @@ import { refreshToken, storeTokens, TokenError } from "@/lib/ghl/oauth";
 import { logActivity, markConnection } from "@/lib/integrations/status";
 
 export class GhlApiError extends Error {
-  constructor(public status: number, message: string, public retryable: boolean) {
+  constructor(public status: number, message: string, public retryable: boolean, public detail = "") {
     super(message);
+  }
+}
+
+/** The request may or may not have gone through. Never repeated automatically, so a customer is not texted twice. */
+export class UnconfirmedError extends GhlApiError {
+  constructor(what: string) {
+    super(0, `GoHighLevel did not confirm ${what}. Check there before trying again.`, false);
   }
 }
 
@@ -78,7 +85,12 @@ async function accessToken(conn: Conn, force = false): Promise<string> {
   throw new GhlApiError(503, "Timed out waiting for a token refresh", true);
 }
 
-export type GhlRequest = { query?: Record<string, string | number | boolean | undefined>; body?: unknown };
+export type GhlRequest = {
+  query?: Record<string, string | number | boolean | undefined>;
+  body?: unknown;
+  /** Set for calls that must not run twice (sending a text): what is being done, for the error message. */
+  once?: string;
+};
 
 export class GhlClient {
   constructor(private conn: Conn) {}
@@ -109,6 +121,7 @@ export class GhlClient {
           signal: AbortSignal.timeout(20_000),
         });
       } catch {
+        if (opts.once) throw new UnconfirmedError(opts.once);
         await sleep(500 * 2 ** attempt);
         continue;
       }
@@ -126,12 +139,13 @@ export class GhlClient {
         continue;
       }
       if (res.status >= 500) {
+        if (opts.once) throw new UnconfirmedError(opts.once);
         await sleep(500 * 2 ** attempt);
         continue;
       }
       if (!res.ok) {
         const detail = await res.text().catch(() => "");
-        throw new GhlApiError(res.status, `GoHighLevel ${method} ${path} failed with HTTP ${res.status}: ${detail.slice(0, 300)}`, false);
+        throw new GhlApiError(res.status, `GoHighLevel ${method} ${path} failed with HTTP ${res.status}: ${detail.slice(0, 300)}`, false, detail);
       }
       if (res.status === 204) return undefined as T;
       return (await res.json()) as T;

@@ -4,6 +4,8 @@ import type { Tx } from "@/lib/db";
 import type { AppContext } from "@/lib/auth/context";
 import type { Permission } from "@/lib/auth/permissions";
 import { METRICS, METRIC_BY_ID, formatMetric } from "@/lib/metrics/definitions";
+import { economics } from "@/lib/metrics/profit";
+import { leadSources } from "@/lib/metrics/sources";
 import { COMPUTE, previousRange } from "@/lib/metrics/registry";
 import { PRESETS, resolveRange } from "@/lib/metrics/range";
 import { SIM_DEFAULTS, budgetForRevenue, simulate } from "@/lib/metrics/simulator";
@@ -56,7 +58,7 @@ const tools: AiTool[] = [
   {
     name: "get_business_metrics",
     description:
-      "Executive dashboard metrics for the current location and a period, with the previous period, monthly targets, the formula and data source of each metric, and a link to the records behind it. Also lists metrics that cannot be calculated yet and which integration they need (for example ad spend, collected revenue, profit). Use this for questions about performance, revenue, conversion rates, show rate, close rate and targets.",
+      "Executive dashboard metrics for the current location and a period, with the previous period, monthly targets, the formula and data source of each metric, and a link to the records behind it. Also lists metrics that cannot be calculated yet and which integration they need (for example collected revenue, net profit). Use this for questions about performance, revenue, conversion rates, show rate, close rate and targets.",
     permissions: ["dashboard.view"],
     kind: "read",
     schema: z.object({
@@ -151,7 +153,7 @@ const tools: AiTool[] = [
         from contacts c
         left join lead_scores ls on ls.contact_id = c.id
         left join ghl_users gu on gu.location_id = c.location_id and gu.ghl_id = c.assigned_ghl_user_id
-        where c.location_id = ${ctx.location.id} and c.lifecycle <> 'archived'
+        where c.location_id = ${ctx.location.id} and c.lifecycle not in ('archived', 'not_lead')
           and (${q}::text is null or c.full_name ilike ${q} or c.email::text ilike ${q} or c.phone ilike ${q})
           and (${i.filter} <> 'uncontacted' or (c.first_contacted_at is null and not exists (select 1 from messages m where m.contact_id = c.id and m.direction = 'outbound')))
           and (${i.filter} <> 'leads' or c.lifecycle = 'lead')
@@ -378,23 +380,23 @@ const tools: AiTool[] = [
   },
   {
     name: "get_lead_sources",
-    description: "Leads by original source for a period, with how many booked a water test, how many won and the won value, so sources can be compared by revenue rather than lead count. Ad spend is not connected yet, so cost per lead and ROAS are unavailable.",
+    description: "Leads by original source (or source and campaign) for a period: leads, booked water tests, systems sold, booked revenue, ad spend, cost per lead, cost per booked test, customer acquisition cost and contribution profit. Use it to compare sources by profit rather than lead count. Spend is entered by the team on the Lead sources page, so a null cost means no spend was entered for that source.",
     permissions: ["dashboard.view", "marketing.view"],
     kind: "read",
-    schema: z.object({ period: period.default("30d") }),
+    schema: z.object({ period: period.default("30d"), by_campaign: z.boolean().default(false) }),
     async run(i, { tx, ctx }) {
       const { range, label } = await resolveRange(tx, ctx.location.timezone, i.period);
-      const rows = await tx<Any[]>`
-        select coalesce(nullif(trim(coalesce(la.first_source, c.source)), ''), 'Unknown') as source, count(*)::int as leads,
-          count(*) filter (where exists (select 1 from appointments a where a.contact_id = c.id and a.status <> 'invalid' and a.kind not in ('installation', 'service')))::int as booked,
-          count(*) filter (where exists (select 1 from opportunities o where o.contact_id = c.id and o.status = 'won'))::int as won,
-          coalesce(sum((select sum(o.monetary_value) from opportunities o where o.contact_id = c.id and o.status = 'won')), 0)::float as won_value
-        from contacts c left join lead_attribution la on la.contact_id = c.id
-        where c.location_id = ${ctx.location.id} and c.lifecycle <> 'archived'
-          and coalesce(c.ghl_created_at, c.created_at) >= ${range.from} and coalesce(c.ghl_created_at, c.created_at) < ${range.to}
-        group by 1 order by won_value desc, leads desc`;
+      const [{ cost }] = await tx<{ cost: number | null }[]>`select direct_cost_per_install::float as cost from locations where id = ${ctx.location.id}`;
+      const rows = (await leadSources(tx, ctx.location.id, range, i.by_campaign)).map((r) => {
+        const e = economics(r, cost);
+        return { ...r, cost_per_lead: e.costPerLead, cost_per_booked_test: e.costPerTest, customer_acquisition_cost: e.cac, contribution_profit: e.profit };
+      }).sort((a, b) => b.contribution_profit - a.contribution_profit);
       return {
-        data: { period: label, sources: rows, note: "Won value is booked (won opportunities), not collected cash. Ad spend needs Phase 3 ad account connections.", href: metricHref("total_leads", range.from, range.to, label) },
+        data: {
+          period: label, sources: rows, direct_cost_per_install: cost,
+          note: `Revenue is booked (won opportunities), not collected cash. Contribution profit = revenue - ad spend - systems sold x direct cost per install, before overhead.${cost === null ? " No direct cost per install is set, so profit is overstated." : ""}`,
+          href: "/sources",
+        },
         summary: `${rows.length} lead sources, ${label}`,
         count: rows.length,
       };

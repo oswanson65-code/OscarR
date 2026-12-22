@@ -4,7 +4,7 @@ import { Card, CardBody, CardHeader, CardTitle, Input, Label } from "@/component
 import { Button } from "@/components/ui/button";
 import { simulate, budgetForRevenue, SIM_DEFAULTS, type SimInput } from "@/lib/metrics/simulator";
 
-type Actual = { bookingRate: number | null; showRate: number | null; closeRate: number | null; avgSale: number | null };
+type Actual = { bookingRate: number | null; showRate: number | null; closeRate: number | null; avgSale: number | null; costPerLead: number | null; directCostPerInstall: number | null };
 const usd = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }));
 const n0 = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -22,6 +22,8 @@ export function GrowthSimulator({ actual }: { actual: Actual }) {
     showRate: actual.showRate ?? x.showRate,
     closeRate: actual.closeRate ?? x.closeRate,
     avgSale: actual.avgSale ? Math.round(actual.avgSale) : x.avgSale,
+    costPerLead: actual.costPerLead ? Math.round(actual.costPerLead) : x.costPerLead,
+    directCostPerInstall: actual.directCostPerInstall ?? x.directCostPerInstall,
   }));
 
   return (
@@ -32,7 +34,7 @@ export function GrowthSimulator({ actual }: { actual: Actual }) {
           <p className="text-[12.5px] text-muted">Play with the numbers. A projection, not business data.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {hasActual && <Button size="sm" variant="secondary" onClick={useActual} title="Booking, show and close rates and average deal from the last 90 days of synced data">Use my last 90 days</Button>}
+          {hasActual && <Button size="sm" variant="secondary" onClick={useActual} title="Booking, show and close rates, average deal and cost per lead from the last 90 days, plus your saved install cost">Use my last 90 days</Button>}
           <Button size="sm" variant="ghost" onClick={() => setI(SIM_DEFAULTS)}>Reset</Button>
         </div>
       </CardHeader>

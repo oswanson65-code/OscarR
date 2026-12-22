@@ -1,7 +1,9 @@
+import { after } from "next/server";
 import { requirePage } from "@/lib/auth/context";
 import { NAV } from "@/lib/nav/items";
 import { Shell } from "@/components/shell/shell";
 import { withUser } from "@/lib/db";
+import { freshenLocation } from "@/lib/jobs/freshen";
 import { aiConfigured } from "@/lib/ai/provider";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -11,7 +13,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     label: g.label,
     items: g.items.filter((i) => ctx.permissions.has(i.permission) && !i.phase),
   })).filter((g) => g.items.length > 0);
-  const [{ n }] = await withUser(ctx.userId, (tx) => tx<{ n: number }[]>`select count(*)::int as n from notifications where read_at is null`);
+  const [c] = await withUser(ctx.userId, (tx) => tx<{ notices: number; today: number; inbox: number }[]>`
+    select (select count(*) from notifications where read_at is null)::int as notices,
+      (select count(*) from tasks where location_id = ${ctx.location.id} and status = 'open' and (owner_id = ${ctx.userId} or owner_id is null))::int as today,
+      (select count(*) from conversations cv where cv.location_id = ${ctx.location.id} and cv.status = 'open' and cv.unread_count > 0
+        and not exists (select 1 from contacts x where x.id = cv.contact_id and x.lifecycle = 'not_lead'))::int as inbox`);
+  after(() => freshenLocation(ctx.location.id).catch((e) => console.error("refresh on visit failed", e)));
 
   return (
     <Shell
@@ -20,7 +27,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       locations={ctx.locations}
       activeLocationId={ctx.location.id}
       brand={ctx.organization.brand}
-      unread={n}
+      unread={c.notices}
+      counts={{ "/actions": c.today, "/conversations": c.inbox }}
       aiEnabled={ctx.permissions.has("ai.use") && aiConfigured()}
     >
       {ctx.location.isDemo && (

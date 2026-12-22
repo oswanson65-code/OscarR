@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { withSystem, withUser, type Tx } from "@/lib/db";
-import { enqueue } from "@/lib/jobs/queue";
+import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
 import type { AppContext } from "@/lib/auth/context";
 import type { Permission } from "@/lib/auth/permissions";
 import { canMessage, nextSendTime } from "@/lib/followup/compliance";
@@ -122,7 +122,7 @@ export async function decideApproval(ctx: AppContext, approvalId: string, d: Dec
   });
 
   for (const j of out.jobs) await enqueue(j.type, j.payload, { locationId: ctx.location.id, idempotencyKey: j.key, runAfter: j.runAfter });
-  await enqueue("actions.recompute", {}, { locationId: ctx.location.id, idempotencyKey: `actions:${ctx.location.id}:${Date.now()}` });
+  await enqueueRecompute(ctx.location.id);
   return { message: out.message, status: out.status };
 }
 

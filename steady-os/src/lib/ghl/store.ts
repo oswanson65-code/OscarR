@@ -79,28 +79,33 @@ export async function contactIdFor(tx: Tx, locId: string, ghlContactId: string |
   return r?.id ?? null;
 }
 
+/** When the deal was won: the status change, or for a card dragged to the won stage, the stage change. */
+const wonAt = (o: OpportunityRow) => (o.status === "won" ? o.raw.lastStatusChangeAt : null) ?? o.stage_entered_at ?? new Date();
+
 export type OppResult = { id: string; stageChanged: boolean; created: boolean };
 
 export async function upsertOpportunity(tx: Tx, loc: Loc, o: OpportunityRow, contactId: string | null): Promise<OppResult | null> {
   const [stage] = o.ghl_stage_id
-    ? await tx<{ id: string; pipeline_id: string }[]>`
-        select s.id, s.pipeline_id from pipeline_stages s join pipelines p on p.id = s.pipeline_id
+    ? await tx<{ id: string; pipeline_id: string; steady_stage: string | null }[]>`
+        select s.id, s.pipeline_id, s.steady_stage::text from pipeline_stages s join pipelines p on p.id = s.pipeline_id
         where s.location_id = ${loc.id} and s.ghl_id = ${o.ghl_stage_id}
           and (${o.ghl_pipeline_id}::text is null or p.ghl_id = ${o.ghl_pipeline_id})`
     : [];
+  // Dragging a card to "Won" in GoHighLevel leaves its status open, so the stage decides.
+  const status = o.status === "open" && stage?.steady_stage === "closed_won" ? "won" : o.status;
   const [prev] = await tx<{ id: string; stage_id: string | null; status: string; ghl_updated_at: Date | null }[]>`
     select id, stage_id, status, ghl_updated_at from opportunities where location_id = ${loc.id} and ghl_id = ${o.ghl_id}`;
   if (prev && prev.ghl_updated_at && o.ghl_updated_at && o.ghl_updated_at < prev.ghl_updated_at) {
     return { id: prev.id, stageChanged: false, created: false }; // older event: ignore
   }
   const stageId = stage?.id ?? null;
-  const stageChanged = !!prev && (prev.stage_id !== stageId || prev.status !== o.status);
+  const stageChanged = !!prev && (prev.stage_id !== stageId || prev.status !== status);
   const [row] = await tx<{ id: string }[]>`
     insert into opportunities (organization_id, location_id, ghl_id, contact_id, pipeline_id, stage_id, name, status, monetary_value,
       assigned_ghl_user_id, source, lost_reason, stage_entered_at, won_at, ghl_created_at, ghl_updated_at, raw, sync_state)
     values (${loc.organization_id}, ${loc.id}, ${o.ghl_id}, ${contactId}, ${stage?.pipeline_id ?? null}, ${stageId}, ${o.name},
-      ${o.status}, ${o.monetary_value}, ${o.assigned_ghl_user_id}, ${o.source}, ${o.lost_reason}, ${o.stage_entered_at},
-      ${o.status === "won" ? (o.raw.lastStatusChangeAt ?? new Date()) : null}, ${o.ghl_created_at}, ${o.ghl_updated_at}, ${tx.json(o.raw)}, 'synced')
+      ${status}, ${o.monetary_value}, ${o.assigned_ghl_user_id}, ${o.source}, ${o.lost_reason}, ${o.stage_entered_at},
+      ${status === "won" ? wonAt(o) : null}, ${o.ghl_created_at}, ${o.ghl_updated_at}, ${tx.json(o.raw)}, 'synced')
     on conflict (location_id, ghl_id) do update set
       contact_id = coalesce(excluded.contact_id, opportunities.contact_id),
       pipeline_id = coalesce(excluded.pipeline_id, opportunities.pipeline_id),
@@ -115,10 +120,10 @@ export async function upsertOpportunity(tx: Tx, loc: Loc, o: OpportunityRow, con
     returning id`;
   if (stageChanged) {
     await tx`insert into opportunity_stage_history (opportunity_id, location_id, from_stage_id, to_stage_id, from_status, to_status, source)
-      values (${row.id}, ${loc.id}, ${prev!.stage_id}, ${stageId}, ${prev!.status}, ${o.status}, 'ghl')`;
+      values (${row.id}, ${loc.id}, ${prev!.stage_id}, ${stageId}, ${prev!.status}, ${status}, 'ghl')`;
   } else if (!prev) {
     await tx`insert into opportunity_stage_history (opportunity_id, location_id, from_stage_id, to_stage_id, to_status, source, changed_at)
-      values (${row.id}, ${loc.id}, null, ${stageId}, ${o.status}, 'ghl', ${o.ghl_created_at ?? new Date()})`;
+      values (${row.id}, ${loc.id}, null, ${stageId}, ${status}, 'ghl', ${o.ghl_created_at ?? new Date()})`;
   }
   return { id: row.id, stageChanged, created: !prev };
 }
@@ -160,6 +165,13 @@ export async function ensureConversation(tx: Tx, locId: string, ghlConversationI
 
 export async function upsertMessage(tx: Tx, locId: string, m: MessageRow, contactId: string | null) {
   const conversationId = await ensureConversation(tx, locId, m.ghl_conversation_id, contactId);
+  if (m.direction === "outbound" && contactId) {
+    // A message sent from here whose delivery was never confirmed: this is the confirmation.
+    await tx`update messages set ghl_id = ${m.ghl_id} where id = (
+      select id from messages where location_id = ${locId} and contact_id = ${contactId} and ghl_id is null and status = 'unconfirmed'
+        and channel = ${m.channel} and trim(body) = trim(${m.body ?? ""}) and sent_at > now() - interval '1 day' limit 1)
+      and not exists (select 1 from messages where location_id = ${locId} and ghl_id = ${m.ghl_id})`;
+  }
   const inserted = await tx`
     insert into messages (location_id, conversation_id, contact_id, ghl_id, channel, direction, body, subject, status,
       call_duration_seconds, sent_at, raw)

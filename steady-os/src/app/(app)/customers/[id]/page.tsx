@@ -7,6 +7,7 @@ import { ScoreOverride } from "@/components/scoring/client";
 import type { ScoreFactor } from "@/lib/scoring/lead-score";
 import { Badge, Card, CardBody, CardHeader, CardTitle, PageHeader } from "@/components/ui/basic";
 import { displayName, inTz, money } from "@/lib/server/format";
+import { CallButton, CallOutcomes, LeadStatusButton, MessageButton } from "@/components/crm/contact-actions";
 import { NoteBox } from "../../conversations/client";
 import { EnrollForm, RemoveEnrollmentButton } from "../../workflows/client";
 import { PLAYBOOK_BY_ID, isPlaybookId } from "@/lib/workflows/playbooks";
@@ -20,8 +21,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const tz = ctx.location.timezone;
 
   const data = await withUser(ctx.userId, async (tx) => {
-    const [c] = await tx<{ id: string; full_name: string | null; email: string | null; phone: string | null; address1: string | null; city: string | null; state: string | null; postal_code: string | null; source: string | null; tags: string[]; dnd: boolean; lifecycle: string; created: Date; customer_concerns: string | null; owner: string | null; ghl_id: string | null }[]>`
-      select c.id, c.full_name, c.email::text, c.phone, c.address1, c.city, c.state, c.postal_code, c.source, c.tags, c.dnd, c.lifecycle,
+    const [c] = await tx<{ id: string; full_name: string | null; email: string | null; phone: string | null; address1: string | null; city: string | null; state: string | null; postal_code: string | null; source: string | null; tags: string[]; dnd: boolean; lifecycle: string; lifecycle_reason: string | null; created: Date; customer_concerns: string | null; owner: string | null; ghl_id: string | null }[]>`
+      select c.id, c.full_name, c.email::text, c.phone, c.address1, c.city, c.state, c.postal_code, c.source, c.tags, c.dnd, c.lifecycle, c.lifecycle_reason,
         coalesce(c.ghl_created_at, c.created_at) as created, c.customer_concerns, u.name as owner, c.ghl_id
       from contacts c left join ghl_users u on u.location_id = c.location_id and u.ghl_id = c.assigned_ghl_user_id where c.id = ${id}`;
     if (!c) return null;
@@ -64,9 +65,15 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
 
   return (
     <div>
-      <PageHeader title={displayName(c)} description={`${c.lifecycle === "customer" ? "Customer" : "Lead"} since ${inTz(c.created, tz, { month: "short", day: "numeric", year: "numeric" })}${c.owner ? ` · Owner: ${c.owner}` : ""}`}
+      <PageHeader title={displayName(c)} description={`${c.lifecycle === "customer" ? "Customer" : c.lifecycle === "not_lead" ? `Not a lead (${(c.lifecycle_reason ?? "set aside").toLowerCase()}) · Contact` : "Lead"} since ${inTz(c.created, tz, { month: "short", day: "numeric", year: "numeric" })}${c.owner ? ` · Owner: ${c.owner}` : ""}`}
         actions={<>{c.dnd && <Badge tone="danger">Opted out of messages</Badge>}{!c.ghl_id && <Badge tone="warning">Not yet in GoHighLevel</Badge>}</>} />
-      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {c.phone && <CallButton phone={c.phone} name={displayName(c)} />}
+        {ctx.permissions.has("conversations.reply") && !c.dnd && <MessageButton contactId={c.id} name={displayName(c)} />}
+        {ctx.permissions.has("leads.edit") && c.phone && c.lifecycle !== "not_lead" && <CallOutcomes contactId={c.id} className="w-full sm:w-auto" />}
+        {ctx.permissions.has("leads.edit") && (c.lifecycle === "lead" || c.lifecycle === "not_lead") && <LeadStatusButton contactId={c.id} isLead={c.lifecycle === "lead"} className="text-muted" />}
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px] [&>*]:min-w-0">
         <Card>
           <CardHeader><CardTitle>Timeline</CardTitle><span className="text-[12px] text-muted">{data.events.length} events</span></CardHeader>
           <ol className="divide-y">
