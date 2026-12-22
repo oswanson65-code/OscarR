@@ -8,6 +8,8 @@ import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader, T
 import { ago } from "@/lib/server/format";
 import { cn } from "@/lib/ui/cn";
 import { sanitizeWeights, SCORE_FACTORS } from "@/lib/scoring/lead-score";
+import { loadSettings } from "@/lib/backoffice/settings";
+import { OfficeForm } from "./office-form";
 import { ScoringWeightsForm } from "./scoring-form";
 import { BrandForm, CalendarKindSelect, InviteForm, LocationForm, MainPipelineSelect, MembershipControls, RevokeInvite, StageSelect, TargetInput } from "./client";
 
@@ -15,6 +17,7 @@ export const metadata = { title: "Settings" };
 
 const TABS = [
   ["general", "Brand and location"],
+  ["office", "Back office"],
   ["stages", "Pipeline stages"],
   ["calendars", "Calendars"],
   ["targets", "Targets"],
@@ -37,6 +40,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             service_zip_codes as zips, ghl_location_id, is_demo from locations where id = ${loc}`;
         return { kind: "general" as const, l };
       }
+      case "office": return { kind: "office" as const, s: await loadSettings(tx, loc) };
       case "stages": {
         const stages = await tx<{ id: string; pipeline: string; name: string; steady_stage: string | null; opps: number }[]>`
           select s.id, p.name as pipeline, s.name, s.steady_stage::text, (select count(*)::int from opportunities o where o.stage_id = s.id) as opps
@@ -123,6 +127,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </Card>
         </div>
       )}
+
+      {data.kind === "office" && <OfficeForm s={data.s} />}
 
       {data.kind === "stages" && (
         data.stages.length === 0 ? <EmptyState title="No pipelines synced yet" body="Connect GoHighLevel under Integrations. Pipelines and stages appear here after the first sync." /> : (

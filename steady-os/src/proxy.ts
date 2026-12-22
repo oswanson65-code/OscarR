@@ -6,7 +6,9 @@ import { supabasePublicConfig } from "@/lib/supabase/public-config";
  * Optimistic check only: refreshes the Supabase session cookie and sends visitors without a session to /login.
  * Real authorization happens on the server for every page, action and query (and in Postgres RLS).
  */
-const PUBLIC = [/^\/login/, /^\/auth\//, /^\/api\/webhooks\//, /^\/api\/cron\//, /^\/api\/integrations\/(crm|ghl)\/callback/, /^\/api\/health/];
+const PUBLIC = [/^\/login/, /^\/auth\//, /^\/api\/webhooks\//, /^\/api\/cron\//, /^\/api\/integrations\/(crm|ghl)\/callback/, /^\/api\/health/,
+  // Estimate and invoice links customers open without an account. The long random token in the address is the key.
+  /^\/(e|i)\/[\w-]{20,}$/];
 
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;

@@ -375,6 +375,9 @@ export async function pushNewContact(contactId: string) {
       // The ContactCreate webhook got here first: keep that row and move our notes onto it.
       await tx`update internal_notes set contact_id = ${dupe.id} where contact_id = ${c.id}`;
       await tx`update tasks set contact_id = ${dupe.id} where contact_id = ${c.id}`;
+      for (const table of ["estimates", "work_orders", "invoices", "payments", "service_plans"]) {
+        await tx`update ${tx(table)} set contact_id = ${dupe.id} where contact_id = ${c.id}`;
+      }
       await tx`delete from contacts where id = ${c.id}`;
     } else {
       await tx`update contacts set ghl_id = ${ghlId}, sync_state = 'synced', raw = ${tx.json(res.contact)} where id = ${c.id}`;

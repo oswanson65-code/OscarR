@@ -58,7 +58,7 @@ const tools: AiTool[] = [
   {
     name: "get_business_metrics",
     description:
-      "Executive dashboard metrics for the current location and a period, with the previous period, monthly targets, the formula and data source of each metric, and a link to the records behind it. Also lists metrics that cannot be calculated yet and which integration they need (for example collected revenue, net profit). Use this for questions about performance, revenue, conversion rates, show rate, close rate and targets.",
+      "Executive dashboard metrics for the current location and a period, with the previous period, monthly targets, the formula and data source of each metric, and a link to the records behind it. Also lists metrics that cannot be calculated yet and which integration they need (for example net profit). Use this for questions about performance, revenue, conversion rates, show rate, close rate and targets.",
     permissions: ["dashboard.view"],
     kind: "read",
     schema: z.object({
@@ -124,7 +124,7 @@ const tools: AiTool[] = [
           kind: "projection", inputs: input, inputs_using_simulator_defaults: defaults || "none", projection: simulate(input),
           budget_for_revenue_target: i.revenue_target ? budgetForRevenue(i.revenue_target, input) : undefined,
           note: "Projection from assumptions. Operating profit excludes income taxes and any cost not entered as an input.",
-          href: "/dashboard#simulator",
+          href: "/reports#simulator",
         },
         summary: "Ran the growth simulator",
       };

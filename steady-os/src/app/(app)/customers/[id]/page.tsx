@@ -10,8 +10,11 @@ import { displayName, inTz, money } from "@/lib/server/format";
 import { CallButton, CallOutcomes, LeadStatusButton, MessageButton } from "@/components/crm/contact-actions";
 import { NoteBox } from "../../conversations/client";
 import { EnrollForm, RemoveEnrollmentButton } from "../../workflows/client";
+import { localToday } from "@/lib/backoffice/flow";
+import { ESTIMATE_STATUS, invoiceStatus, JOB_STATUS, shortDay, usd, type EstimateStatus, type JobStatus } from "@/lib/backoffice/types";
 import { PLAYBOOK_BY_ID, isPlaybookId } from "@/lib/workflows/playbooks";
 
+type WorkRow = { kind: "job" | "estimate" | "invoice" | "plan"; id: string; number: number; title: string; status: string; total: number; paid: number; at: Date | null; due: string | null };
 type Event = { at: Date; kind: string; title: string; detail: string | null };
 
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
@@ -57,7 +60,14 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
     const workflows = await tx<{ id: string; name: string; playbook: string | null }[]>`
       select w.id, w.name, l.playbook from ghl_workflows w left join workflow_playbook_links l on l.workflow_id = w.id
       where w.location_id = ${ctx.location.id} and w.removed_at is null and w.status = 'published' order by w.name`;
-    return { c, attr, consent, opps, events, score, enrollments, workflows };
+    const work = await tx<WorkRow[]>`
+      select 'job' as kind, id, number, title, status, total::float as total, 0::float as paid, starts_at as at, null::text as due, created_at from work_orders where contact_id = ${id}
+      union all select 'estimate', id, number, title, status, total::float, 0, null, null, created_at from estimates where contact_id = ${id}
+      union all select 'invoice', id, number, title, status, total::float, amount_paid::float, null, due_on::text, created_at from invoices where contact_id = ${id}
+      union all select 'plan', id, 0, name, status, price::float, 0, null, next_visit_on::text, created_at from service_plans where contact_id = ${id}
+      order by created_at desc limit 40`;
+    const today = await localToday(tx, ctx.location.id);
+    return { work, today, c, attr, consent, opps, events, score, enrollments, workflows };
   });
   if (!data) notFound();
   const { c } = data;
@@ -89,7 +99,18 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             ))}
           </ol>
         </Card>
-        <div className="space-y-4">
+        <div className="space-y-4 max-lg:order-first">
+          {ctx.permissions.has("jobs.view") && (
+            <Card><CardHeader><CardTitle>Work and billing</CardTitle></CardHeader><CardBody className="space-y-3 text-[13px]">
+              {data.work.length === 0 && <div className="text-muted">No estimates, jobs or invoices yet.</div>}
+              <ul className="space-y-2.5">{data.work.map((w) => <WorkItem key={w.id} w={w} today={data.today} tz={tz} money={ctx.permissions.has("billing.view")} />)}</ul>
+              <div className="flex flex-wrap gap-1.5">
+                {([["Estimate", "/estimates/new", "billing.edit"], ["Job", "/jobs/new", "jobs.edit"], ["Invoice", "/invoices/new", "billing.edit"], ["Service plan", "/plans", "billing.edit"]] as const).filter(([, , p]) => ctx.permissions.has(p)).map(([l, href]) => (
+                  <Link key={l} href={`${href}?contact=${c.id}`} className="rounded-full border px-3 py-1.5 text-[12.5px] font-medium hover:border-primary/50 hover:text-primary">+ {l}</Link>
+                ))}
+              </div>
+            </CardBody></Card>
+          )}
           <Card><CardHeader><CardTitle>Contact</CardTitle></CardHeader><CardBody className="space-y-1 text-[13px]">
             <div>{c.phone ?? "No phone"}</div><div>{c.email ?? "No email"}</div>
             <div className="text-muted">{[c.address1, c.city, c.state, c.postal_code].filter(Boolean).join(", ") || "No address"}</div>
@@ -147,9 +168,22 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             )}
           </CardBody></Card>
           <Card><CardBody><NoteBox contactId={c.id} /></CardBody></Card>
-          <p className="text-[12px] text-muted">Water tests, equipment, estimates, invoices and memberships join this profile in Phase 4.</p>
         </div>
       </div>
     </div>
+  );
+}
+
+function WorkItem({ w, today, tz, money: showMoney }: { w: WorkRow; today: string; tz: string; money: boolean }) {
+  const st = w.kind === "job" ? JOB_STATUS[w.status as JobStatus] : w.kind === "estimate" ? ESTIMATE_STATUS[w.status as EstimateStatus]
+    : w.kind === "invoice" ? invoiceStatus({ status: w.status, total: w.total, amount_paid: w.paid, due_on: w.due! }, today)
+    : { label: w.status === "active" ? "Active" : w.status === "paused" ? "Paused" : "Cancelled", tone: w.status === "active" ? "success" as const : "neutral" as const };
+  const name = { job: "Job", estimate: "Estimate", invoice: "Invoice", plan: "Service plan" }[w.kind];
+  return (
+    <li className="flex items-start justify-between gap-3">
+      <div className="min-w-0"><Link href={w.kind === "plan" ? "/plans" : `/${w.kind}s/${w.id}`} className="font-medium hover:text-primary hover:underline">{w.title}</Link>
+        <div className="text-[12px] text-muted">{name}{w.kind !== "plan" && ` #${w.number}`}{w.at && ` · ${inTz(w.at, tz, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`}{w.kind === "plan" && w.status === "active" && ` · next visit ${shortDay(w.due!)}`}{showMoney && w.total > 0 && ` · ${usd(w.total)}`}</div></div>
+      <Badge tone={st.tone} className="shrink-0">{st.label}</Badge>
+    </li>
   );
 }

@@ -13,6 +13,9 @@ import { recomputeActions } from "@/lib/actions/engine";
 import { withSystem } from "@/lib/db";
 import { ensureAutomations } from "@/lib/automations/run";
 import { storeWorkflows } from "@/lib/workflows/sync";
+import { completeJob, createJobFromEstimate, insertInvoice, newChecklist, newToken, nextNumber, recordPayment } from "@/lib/backoffice/flow";
+import { runBackOffice } from "@/lib/backoffice/run";
+import { totals, type Line } from "@/lib/backoffice/types";
 import { ROLES, ROLE_LABELS } from "@/lib/auth/permissions";
 
 const url = process.env.DATABASE_URL ?? "";
@@ -46,6 +49,76 @@ const STAGES: [string, string][] = [
   ["Closed won", "closed_won"], ["Install scheduled", "installation_scheduled"], ["Closed lost", "closed_lost"], ["Nurture", "long_term_nurture"],
 ];
 const REPS = [{ id: "demo_rep_1", name: "Jordan Reyes (demo)" }, { id: "demo_rep_2", name: "Casey Morgan (demo)" }, { id: "demo_rep_3", name: "Taylor Brooks (demo)" }];
+
+/** Sample price book, estimates, jobs, invoices, payments and plans. Names and prices are made up. */
+async function seedBackOffice(loc: string, now: number) {
+  const TAX = 0.0725;
+  await withSystem(async (tx) => {
+    await tx`insert into back_office_settings (location_id, tax_rate, payment_instructions, review_url, estimate_terms) values (${loc}, ${TAX},
+      'Sample only: Zelle to pay@example.com, or a check made out to Steady Water Co.', 'https://example.com/review', 'Sample terms: price includes standard installation. Permits and extra plumbing are quoted separately.')`;
+    const items: [string, string, string, number, number][] = [
+      ["Sample water softener, 48k grain", "Softens the whole home. Includes bypass and brine tank.", "equipment", 2450, 980], ["Sample whole-home carbon filter", "Takes out chlorine taste and smell at every tap.", "equipment", 1650, 640],
+      ["Sample reverse osmosis, under sink", "Bottled quality drinking water with its own faucet.", "equipment", 895, 310], ["Standard installation", "Up to 4 hours, one technician.", "installation", 650, 260],
+      ["Filter change", "Replace sediment and carbon cartridges.", "service", 129, 38], ["Salt, 40 lb bag", "Delivered and poured.", "supplies", 14, 7.5],
+    ];
+    for (const [name, description, category, price, cost] of items) await tx`insert into price_book_items (location_id, name, description, category, price, cost, taxable) values (${loc}, ${name}, ${description}, ${category}, ${price}, ${cost}, ${category !== "installation" && category !== "service"})`;
+    const line = (i: number, qty = 1): Line => ({ name: items[i][0], description: items[i][1], qty, price: items[i][3], taxable: i < 3 });
+    const at = (days: number, hour: number) => { const d = new Date(now + days * DAY); d.setUTCHours(hour + 5, 0, 0, 0); return d; };
+
+    // Customers with a won deal: approved estimate, then a job that is done and billed, or coming up.
+    const won = await tx<{ id: string; rep: string; name: string; won_at: Date }[]>`select c.id, o.assigned_ghl_user_id as rep, c.full_name as name, o.won_at from contacts c join opportunities o on o.contact_id = c.id
+      where c.location_id = ${loc} and o.status = 'won' order by o.won_at desc limit 16`;
+    for (const [i, c] of won.entries()) {
+      const lines = i % 3 === 0 ? [line(0), line(2), line(3)] : i % 3 === 1 ? [line(0), line(3)] : [line(1), line(2), line(3)];
+      const title = i % 3 === 2 ? "Carbon filter and drinking water" : "Water softener install";
+      const [e] = await tx<{ id: string }[]>`insert into estimates (location_id, number, contact_id, title, options, tax_rate, total, status, salesperson_ghl_user_id, public_token, expires_on, sent_at, viewed_at, decided_at, accepted_option_id, signed_name, created_at)
+        values (${loc}, ${await nextNumber(tx, loc, "estimate")}, ${c.id}, ${title}, ${tx.json([{ id: "a", name: "Recommended", description: "", recommended: true, discount: 0, lines }])}, ${TAX}, ${totals(lines, 0, TAX).total}, 'accepted', ${c.rep}, ${newToken()},
+          ${new Date(c.won_at.getTime() + 30 * DAY)}, ${c.won_at}, ${c.won_at}, ${c.won_at}, 'a', ${c.name}, ${c.won_at}) returning id`;
+      const job = await createJobFromEstimate(tx, e.id, null);
+      if (i < 2) continue; // waiting for a time
+      const start = i < 7 ? at([0, 0, 1, 2, 3][i - 2], [9, 13, 9, 11, 10][i - 2]) : new Date(Math.min(c.won_at.getTime() + 5 * DAY, now - DAY));
+      await tx`update work_orders set status = 'scheduled', starts_at = ${start}, ends_at = ${new Date(start.getTime() + 3 * 3600_000)}, assigned_ghl_user_id = ${REPS[i % 3].id}, must_read = ${i === 2 ? "Sample note: gate code 1234, dog in the back yard." : ""} where id = ${job}`;
+      if (i < 7) continue;
+      const { invoiceId } = await completeJob(tx, job, null);
+      await tx`update work_orders set completed_at = ${start} where id = ${job}`;
+      if (i === 7) continue; // ready to send
+      const [{ total }] = await tx<{ total: number }[]>`update invoices set status = 'sent', sent_at = ${start}, due_on = ${new Date(start.getTime() + 7 * DAY)} where id = ${invoiceId} returning total::float as total`;
+      if (i === 9 || i === 12) continue; // still owed
+      await recordPayment(tx, { invoiceId: invoiceId!, amount: total, method: pick(["card", "check", "zelle"]), reference: "Sample", actor: null });
+      const paid = new Date(Math.min(now - 3600_000, start.getTime() + (1 + (i % 5)) * DAY));
+      await tx`update payments set received_at = ${paid} where invoice_id = ${invoiceId}`;
+      await tx`update invoices set paid_at = ${paid} where id = ${invoiceId}`;
+      if (i % 2 === 0) {
+        const months = 3 + (i % 4) * 2;
+        const from = new Date(now - months * 30 * DAY), next = new Date(now + (4 + i) * DAY);
+        await tx`insert into service_plans (location_id, contact_id, name, visit_title, price, bill_every_months, visit_every_months, visit_time, assigned_ghl_user_id, start_on, next_bill_on, next_visit_on)
+          values (${loc}, ${c.id}, 'Sample water care plan', 'Filter and softener service', ${29 + i}, 1, 6, '10:00', ${REPS[i % 3].id}, ${from}, ${next}, ${new Date(now + (6 + i * 3) * DAY)})`;
+      }
+    }
+
+    // Open estimates with options to choose from.
+    const open = await tx<{ id: string; rep: string }[]>`select c.id, o.assigned_ghl_user_id as rep from contacts c join opportunities o on o.contact_id = c.id join pipeline_stages s on s.id = o.stage_id
+      where c.location_id = ${loc} and o.status = 'open' and s.steady_stage = 'estimate_sent' order by o.created_at desc limit 6`;
+    for (const [i, c] of open.entries()) {
+      const options = [
+        { id: "a", name: "Essential", description: "Soft water through the whole home.", recommended: false, discount: 0, lines: [line(0), line(3)] },
+        { id: "b", name: "Complete", description: "Soft water plus great drinking water at the sink.", recommended: true, discount: 200, lines: [line(0), line(2), line(3)] },
+      ];
+      const sent = new Date(now - (i + 1) * DAY);
+      await tx`insert into estimates (location_id, number, contact_id, title, message, options, tax_rate, deposit_percent, total, status, salesperson_ghl_user_id, public_token, expires_on, sent_at, viewed_at, terms)
+        values (${loc}, ${await nextNumber(tx, loc, "estimate")}, ${c.id}, 'Whole-home water treatment', 'Thanks for having us out. Based on your water test, here are two ways to fix the hardness.', ${tx.json(options)}, ${TAX}, 25, ${totals(options[1].lines, 200, TAX).total},
+          ${i === 0 ? "draft" : i % 2 ? "viewed" : "sent"}, ${c.rep}, ${newToken()}, ${new Date(now + 25 * DAY)}, ${i === 0 ? null : sent}, ${i % 2 ? sent : null}, 'Sample terms: price includes standard installation.')`;
+    }
+
+    // One small service call this afternoon and one old unpaid bill, so every list has something in it.
+    const [x] = await tx<{ id: string }[]>`select id from contacts where location_id = ${loc} and lifecycle = 'customer' order by created_at limit 1`;
+    await tx`insert into work_orders (location_id, number, contact_id, kind, title, status, starts_at, ends_at, assigned_ghl_user_id, checklist, lines, tax_rate, total)
+      values (${loc}, ${await nextNumber(tx, loc, "job")}, ${x.id}, 'service', 'Filter change', 'scheduled', ${at(0, 16)}, ${at(0, 17)}, ${REPS[1].id}, ${tx.json(newChecklist("service"))}, ${tx.json([line(4)])}, ${TAX}, 129)`;
+    const old = await insertInvoice(tx, { locationId: loc, contactId: x.id, kind: "other", title: "Salt delivery", lines: [line(5, 6)], taxRate: TAX, dueOn: new Date(now - 41 * DAY).toISOString().slice(0, 10), actor: null });
+    await tx`update invoices set status = 'sent', sent_at = ${new Date(now - 48 * DAY)} where id = ${old}`;
+    await tx`delete from notifications where location_id = ${loc}`;
+  });
+}
 
 async function main() {
   const now = Date.now();
@@ -198,6 +271,8 @@ async function main() {
     (globalThis as { __demoLoc?: string }).__demoLoc = loc.id;
   });
   const locId = (globalThis as { __demoLoc?: string }).__demoLoc!;
+  await seedBackOffice(locId, now);
+  await runBackOffice(locId);
   await recomputeActions(locId);
   // Sample GoHighLevel workflow list (demo only: names and status, nothing is sent from the demo location).
   await withSystem(async (tx) => {

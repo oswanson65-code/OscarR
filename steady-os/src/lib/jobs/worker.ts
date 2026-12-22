@@ -7,6 +7,7 @@ import { reclassifyContacts } from "@/lib/leads/reclassify";
 import { runAutomations } from "@/lib/automations/run";
 import { GhlApiError, NotConnectedError } from "@/lib/ghl/client";
 import { withSystem } from "@/lib/db";
+import { runBackOffice } from "@/lib/backoffice/run";
 import { syncWorkflows } from "@/lib/workflows/sync";
 import { enforceEnrollmentStops, runEnrollment, runRemoval } from "@/lib/workflows/enroll";
 
@@ -28,8 +29,11 @@ export const handlers: Record<string, Handler> = {
     await enforceEnrollmentStops(j.location_id!);
     await reclassifyContacts(j.location_id!);
     await recomputeLeadScores(j.location_id!);
+    // Plans, bills and reminders come first so new work is on the list. If they fail, the list is still rebuilt before the error is reported.
+    const backOffice = await runBackOffice(j.location_id!).then(() => null, (e: unknown) => e);
     await recomputeActions(j.location_id!);
     await runAutomations(j.location_id!);
+    if (backOffice) throw backOffice;
   },
 };
 

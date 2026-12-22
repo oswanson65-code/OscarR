@@ -204,6 +204,33 @@ export async function recomputeActions(locationId: string, now = new Date()) {
       });
     }
 
+    // 11. Jobs and visits waiting for a time.
+    for (const r of await tx<Any[]>`
+      select w.id as job_id, w.title, w.number, w.created_at, w.due_on::text, w.total, w.assigned_ghl_user_id, ct.id, ct.full_name, ct.email, ct.phone
+      from work_orders w left join contacts ct on ct.id = w.contact_id where w.location_id = ${locationId} and w.status = 'unscheduled'`) {
+      c.push({
+        kind: "job_to_schedule", dedupe: `job_time:${r.job_id}`, title: `Schedule ${r.title} for ${name(r)}`,
+        action: `Agree a day and time, then set it on job #${r.number}.`,
+        dueAt: r.due_on ? new Date(`${r.due_on}T12:00:00Z`) : new Date(new Date(r.created_at).getTime() + 24 * 3600_000),
+        contactId: r.id ?? null, ownerGhlUserId: r.assigned_ghl_user_id, value: Number(r.total),
+      });
+    }
+
+    // 12. Invoices nobody has sent, and sent invoices past their due date.
+    for (const r of await tx<Any[]>`
+      select i.id as invoice_id, i.number, i.status, i.created_at, i.due_on::text, (i.total - i.amount_paid)::float as balance, ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id
+      from invoices i join locations l on l.id = i.location_id left join contacts ct on ct.id = i.contact_id
+      where i.location_id = ${locationId} and (i.status = 'draft' or (i.status = 'sent' and i.due_on < (${now}::timestamptz at time zone l.timezone)::date))`) {
+      const draft = r.status === "draft";
+      c.push({
+        kind: draft ? "invoice_to_send" : "invoice_overdue", dedupe: `invoice_${draft ? "send" : "late"}:${r.invoice_id}`,
+        title: draft ? `Send ${name(r)} invoice #${r.number}` : `Collect on invoice #${r.number} from ${name(r)}`,
+        action: draft ? "Check it over and send it to the customer." : "Call about the balance, or record the payment if it already came in.",
+        dueAt: draft ? new Date(new Date(r.created_at).getTime() + 24 * 3600_000) : new Date(`${r.due_on}T21:00:00Z`),
+        contactId: r.id ?? null, ownerGhlUserId: r.assigned_ghl_user_id, value: r.balance,
+      });
+    }
+
     const owners = new Map<string, string>();
     for (const g of await tx<{ ghl_id: string; profile_id: string }[]>`
       select ghl_id, profile_id from ghl_users where location_id = ${locationId} and profile_id is not null`) owners.set(g.ghl_id, g.profile_id);

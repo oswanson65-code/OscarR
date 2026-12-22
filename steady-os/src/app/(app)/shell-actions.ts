@@ -37,9 +37,9 @@ export async function markAllNotificationsRead() {
   await withUser(ctx.userId, (tx) => tx`update notifications set read_at = now() where read_at is null`);
 }
 
-export type SearchHit = { kind: "contact" | "opportunity" | "conversation"; id: string; label: string; detail: string; href: string };
+export type SearchHit = { kind: "contact" | "opportunity" | "conversation" | "job" | "estimate" | "invoice"; id: string; label: string; detail: string; href: string };
 
-/** Global search across contacts, opportunities and conversations in the active location (RLS applies). */
+/** Global search across contacts, opportunities, conversations and back office documents in the active location (RLS applies). */
 export async function globalSearch(q: string): Promise<SearchHit[]> {
   const query = z.string().trim().min(2).max(80).safeParse(q);
   if (!query.success) return [];
@@ -69,6 +69,16 @@ export async function globalSearch(q: string): Promise<SearchHit[]> {
         where cv.location_id = ${loc} and cv.last_message_preview ilike ${like} order by cv.last_message_at desc limit 5`) {
         hits.push({ kind: "conversation", id: r.id, label: r.full_name ?? "Conversation", detail: r.last_message_preview ?? "", href: `/conversations?c=${r.id}` });
       }
+    }
+    // Jobs, estimates and invoices by number, title or customer. Row-level security hides what the user may not see.
+    for (const r of await tx<{ kind: "job" | "estimate" | "invoice"; id: string; number: number; title: string; full_name: string | null }[]>`
+      select d.kind, d.id, d.number, d.title, c.full_name from (
+        select 'job' as kind, id, number, title, contact_id, created_at from work_orders where location_id = ${loc}
+        union all select 'estimate', id, number, title, contact_id, created_at from estimates where location_id = ${loc}
+        union all select 'invoice', id, number, title, contact_id, created_at from invoices where location_id = ${loc}) d
+      left join contacts c on c.id = d.contact_id
+      where d.title ilike ${like} or c.full_name ilike ${like} or d.number::text = ${query.data.replace(/^#/, "")} order by d.created_at desc limit 9`) {
+      hits.push({ kind: r.kind, id: r.id, label: `${r.kind[0].toUpperCase()}${r.kind.slice(1)} #${r.number}`, detail: [r.title, r.full_name].filter(Boolean).join(" · "), href: `/${r.kind}s/${r.id}` });
     }
     return hits;
   });
