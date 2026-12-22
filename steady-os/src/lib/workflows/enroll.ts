@@ -99,7 +99,7 @@ export async function runEnrollment(enrollmentId: string) {
   }
   const client = await ghlFor(e.location_id);
   try {
-    await client.request("POST", `/contacts/${encodeURIComponent(e.contact_ghl_id)}/workflow/${encodeURIComponent(e.workflow_ghl_id)}`, { body: {} });
+    await client.request("POST", `/contacts/${encodeURIComponent(e.contact_ghl_id)}/workflow/${encodeURIComponent(e.workflow_ghl_id)}`, { body: {}, once: "adding the contact to the workflow" });
   } catch (err) {
     if (err instanceof GhlApiError && !err.retryable) {
       await withSystem((s) => s`update workflow_enrollments set status = 'failed', error = ${err.message.slice(0, 500)} where id = ${e.id}`);

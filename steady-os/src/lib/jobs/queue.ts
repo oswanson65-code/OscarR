@@ -26,10 +26,19 @@ export async function enqueue(
   scheduleDrain();
 }
 
+/**
+ * Asks for the lead list, scores and action list to be rebuilt. Requests made while one is still waiting share it.
+ * Claiming it frees the key, so a change that arrives while a rebuild is running always gets its own.
+ */
+export async function enqueueRecompute(locationId: string) {
+  await enqueue("actions.recompute", {}, { locationId, idempotencyKey: `actions:${locationId}` });
+}
+
 /** Claims up to `limit` ready jobs. SKIP LOCKED lets several workers run without taking the same job. */
 export async function claim(limit: number): Promise<JobRow[]> {
   return withSystem((tx) => tx<JobRow[]>`
-    update jobs set status = 'running', attempts = attempts + 1, locked_until = now() + interval '5 minutes'
+    update jobs set status = 'running', attempts = attempts + 1, locked_until = now() + interval '5 minutes',
+      idempotency_key = case when type = 'actions.recompute' then null else idempotency_key end
     where id in (
       select id from jobs
       where (status = 'queued' and run_after <= now())

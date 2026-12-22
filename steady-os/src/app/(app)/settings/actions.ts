@@ -8,7 +8,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { AuthzError, requireAction } from "@/lib/auth/context";
 import { ROLES } from "@/lib/auth/permissions";
-import { withUser } from "@/lib/db";
+import { withSystem, withUser } from "@/lib/db";
 import { env } from "@/lib/env";
 import { STEADY_STAGES } from "@/lib/ghl/mappers";
 import { METRIC_BY_ID } from "@/lib/metrics/definitions";
@@ -88,6 +88,37 @@ export async function mapStage(stageId: string, steadyStage: string): Promise<Ac
       await tx`select write_audit(${ctx.location.id}, 'settings.stage_map', 'pipeline_stage', ${id}, null, ${tx.json({ steady_stage: s })}, ${await ip()})`;
     });
     return done("Stage mapping saved. Metrics use it from now on.");
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function setMainPipeline(pipelineId: string): Promise<ActionResult> {
+  try {
+    const ctx = await requireAction("settings.manage");
+    const id = z.string().uuid().parse(pipelineId);
+    // Pipelines are a copy of GoHighLevel's and have no user write policy; the permission was checked above.
+    await withSystem(async (tx) => {
+      const [p] = await tx`select 1 from pipelines where id = ${id} and location_id = ${ctx.location.id}`;
+      if (!p) throw new AuthzError("Pipeline not found.");
+      await tx`update pipelines set is_default = (id = ${id}), default_source = case when id = ${id} then 'manual' else 'auto' end where location_id = ${ctx.location.id}`;
+    });
+    await withUser(ctx.userId, async (tx) => tx`select write_audit(${ctx.location.id}, 'settings.main_pipeline', 'pipeline', ${id}, null, null, ${await ip()})`);
+    return done("Main pipeline saved");
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveInstallCost(value: string): Promise<ActionResult> {
+  try {
+    const ctx = await requireAction("settings.manage");
+    const n = value.trim() === "" ? null : z.coerce.number({ message: "Enter an amount" }).min(0, "Cost can't be negative").max(1_000_000).parse(value.trim());
+    await withUser(ctx.userId, async (tx) => {
+      await tx`update locations set direct_cost_per_install = ${n}, updated_at = now() where id = ${ctx.location.id}`;
+      await tx`select write_audit(${ctx.location.id}, 'settings.install_cost', 'location', ${ctx.location.id}, null, ${tx.json({ value: n })}, ${await ip()})`;
+    });
+    return done("Install cost saved");
   } catch (e) {
     return fail(e);
   }

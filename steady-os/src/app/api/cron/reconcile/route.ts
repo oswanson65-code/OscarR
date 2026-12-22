@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { withSystem } from "@/lib/db";
-import { enqueue } from "@/lib/jobs/queue";
+import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
 
 /** Nightly: re-sync recently changed GoHighLevel data to repair any missed webhook, and refresh every action list. */
 export async function GET(req: NextRequest) {
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   }
   const locs = await withSystem((tx) => tx<{ id: string }[]>`select id from locations`);
   for (const l of locs) {
-    await enqueue("actions.recompute", {}, { locationId: l.id, idempotencyKey: `actions:${l.id}:${day}:nightly` });
+    await enqueueRecompute(l.id);
   }
   // Keep webhook payloads for 90 days (data retention).
   await withSystem((tx) => tx`delete from webhook_events where received_at < now() - interval '90 days'`);

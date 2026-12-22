@@ -9,7 +9,7 @@ import { ago } from "@/lib/server/format";
 import { cn } from "@/lib/ui/cn";
 import { sanitizeWeights, SCORE_FACTORS } from "@/lib/scoring/lead-score";
 import { ScoringWeightsForm } from "./scoring-form";
-import { BrandForm, CalendarKindSelect, InviteForm, LocationForm, MembershipControls, RevokeInvite, StageSelect, TargetInput } from "./client";
+import { BrandForm, CalendarKindSelect, InviteForm, LocationForm, MainPipelineSelect, MembershipControls, RevokeInvite, StageSelect, TargetInput } from "./client";
 
 export const metadata = { title: "Settings" };
 
@@ -41,7 +41,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         const stages = await tx<{ id: string; pipeline: string; name: string; steady_stage: string | null; opps: number }[]>`
           select s.id, p.name as pipeline, s.name, s.steady_stage::text, (select count(*)::int from opportunities o where o.stage_id = s.id) as opps
           from pipeline_stages s join pipelines p on p.id = s.pipeline_id where s.location_id = ${loc} order by p.name, s.position`;
-        return { kind: "stages" as const, stages };
+        const pipelines = await tx<{ id: string; name: string; is_default: boolean }[]>`select id, name, is_default from pipelines where location_id = ${loc} order by name`;
+        return { kind: "stages" as const, stages, pipelines };
       }
       case "calendars": {
         const cals = await tx<{ id: string; name: string; kind: string; appts: number }[]>`
@@ -128,6 +129,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <Card>
             <CardBody className="text-sm text-muted">
               Map each GoHighLevel stage to a Steady stage. Metrics such as qualified leads, close rate and estimate follow-ups rely on this mapping. New stages are guessed from their name; your choice always wins over the guess.
+              <label className="mt-3 flex flex-wrap items-center gap-2 text-foreground">
+                <span className="font-medium">Main pipeline</span>
+                <MainPipelineSelect value={data.pipelines.find((p) => p.is_default)?.id ?? ""} options={data.pipelines.map((p) => ({ v: p.id, l: p.name }))} />
+                <span className="text-muted">Opens first on the Pipeline page.</span>
+              </label>
             </CardBody>
             <Table>
               <thead><tr><Th>Pipeline</Th><Th>GoHighLevel stage</Th><Th className="text-right">Opportunities</Th><Th>Steady stage</Th></tr></thead>

@@ -86,16 +86,19 @@ export const METRICS: MetricDef[] = [
     formula: "Sum of active membership plan prices normalised to one month.", source: "Steady OS memberships and Stripe", requires: "Memberships (Phase 4)",
   },
   {
-    id: "ad_spend", label: "Advertising spend", group: "Marketing", format: "currency", higherIsBetter: false, status: "needs_integration",
-    formula: "Sum of spend reported by connected ad accounts in the period.", source: "Meta Ads and Google Ads", requires: "Ad accounts (Phase 3)",
+    id: "ad_spend", label: "Advertising spend", group: "Marketing", format: "currency", higherIsBetter: false, status: "live",
+    formula: "Spend entered on the Lead sources page that falls in the period. A month's spend is spread evenly over its days (the current month over the days so far).",
+    source: "Lead sources page, entered by your team",
   },
   {
-    id: "cost_per_lead", label: "Cost per lead", group: "Marketing", format: "currency", higherIsBetter: false, status: "needs_integration",
-    formula: "Advertising spend divided by paid leads in the period.", source: "Ad accounts and GoHighLevel contacts", requires: "Ad accounts (Phase 3)",
+    id: "cost_per_lead", label: "Cost per lead", group: "Marketing", format: "currency", higherIsBetter: false, status: "live",
+    formula: "Advertising spend divided by the leads created in the period from the sources that spend was for.",
+    source: "Lead sources page and GoHighLevel contacts",
   },
   {
-    id: "cac", label: "Customer acquisition cost", group: "Marketing", format: "currency", higherIsBetter: false, status: "needs_integration",
-    formula: "Advertising spend divided by opportunities won in the period.", source: "Ad accounts and GoHighLevel opportunities", requires: "Ad accounts (Phase 3)",
+    id: "cac", label: "Customer acquisition cost", group: "Marketing", format: "currency", higherIsBetter: false, status: "live",
+    formula: "Advertising spend divided by opportunities won in the period, from every source.",
+    source: "Lead sources page and GoHighLevel opportunities",
   },
   {
     id: "roas", label: "Return on ad spend", group: "Marketing", format: "percent", higherIsBetter: true, status: "needs_integration",

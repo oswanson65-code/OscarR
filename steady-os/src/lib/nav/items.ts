@@ -46,7 +46,7 @@ export const NAV: NavGroup[] = [
     label: "Marketing",
     items: [
       { label: "Marketing dashboard", href: "/soon/marketing", icon: "Megaphone", permission: "marketing.view", phase: 3 },
-      { label: "Lead attribution", href: "/soon/attribution", icon: "Route", permission: "marketing.view", phase: 3 },
+      { label: "Lead sources", href: "/sources", icon: "Route", permission: "marketing.view", keywords: "attribution ad spend cost per lead cac profit marketing roi" },
       { label: "Campaign performance", href: "/soon/campaigns", icon: "BarChart3", permission: "marketing.view", phase: 3 },
       { label: "Creative library", href: "/soon/creatives", icon: "Image", permission: "marketing.view", phase: 3 },
       { label: "Automations", href: "/automation", icon: "Workflow", permission: "automations.manage", keywords: "rules follow-up sequences" },
@@ -76,7 +76,6 @@ export const NAV: NavGroup[] = [
 
 export const SOON: Record<string, { title: string; phase: number; summary: string }> = {
   marketing: { title: "Marketing dashboard", phase: 3, summary: "Ad spend, leads, booked and completed water tests, systems sold and contribution profit by platform, campaign and creative." },
-  attribution: { title: "Lead attribution", phase: 3, summary: "First and last-touch reports from the original ad through the completed installation. First and last-touch data is already being captured from GoHighLevel." },
   campaigns: { title: "Campaign performance", phase: 3, summary: "Meta Ads and Google Ads campaigns ranked by completed installations and profit, not just cost per lead." },
   creatives: { title: "Creative library", phase: 3, summary: "Ad thumbnails, headlines, offers and hooks with their performance." },
   estimates: { title: "Estimates", phase: 4, summary: "Good, Better, Best proposals with e-signature, financing options and payment links." },

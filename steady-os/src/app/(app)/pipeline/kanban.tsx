@@ -6,7 +6,7 @@ import { useMemo, useState, useTransition } from "react";
 import { DndContext, PointerSensor, KeyboardSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Badge, Input, Label } from "@/components/ui/basic";
+import { Badge, Input, Label, Select } from "@/components/ui/basic";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { report } from "@/components/ui/toast";
@@ -51,7 +51,7 @@ export function Kanban({ stages, opps, conversion, canEdit }: { stages: Stage[];
   return (
     <>
       <DndContext id="pipeline-board" sensors={sensors} onDragEnd={onDragEnd}>
-        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 md:mx-0 md:snap-none md:px-0" role="list" aria-label="Pipeline stages">
+        <div className="relative -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 md:mx-0 md:snap-none md:px-0" role="list" aria-label="Pipeline stages">
           {stages.map((s, idx) => {
             const col = items.filter((o) => o.stage_id === s.id);
             const c = convBy[s.id];
@@ -69,7 +69,7 @@ export function Kanban({ stages, opps, conversion, canEdit }: { stages: Stage[];
           )}
         </div>
       </DndContext>
-      {selected && <OppDialog opp={selected} canEdit={canEdit} onClose={() => setSelected(null)} />}
+      {selected && <OppDialog opp={selected} stages={stages} canEdit={canEdit} onClose={() => setSelected(null)} />}
     </>
   );
 }
@@ -131,7 +131,7 @@ function Card({ opp, canEdit, onOpen, now }: { opp: Opp; canEdit: boolean; onOpe
   );
 }
 
-function OppDialog({ opp, canEdit, onClose }: { opp: Opp; canEdit: boolean; onClose: () => void }) {
+function OppDialog({ opp, stages, canEdit, onClose }: { opp: Opp; stages: Stage[]; canEdit: boolean; onClose: () => void }) {
   const router = useRouter();
   const [text, setText] = useState(opp.next_action ?? "");
   const [due, setDue] = useState(opp.next_action_due ? new Date(opp.next_action_due).toISOString().slice(0, 16) : "");
@@ -151,7 +151,18 @@ function OppDialog({ opp, canEdit, onClose }: { opp: Opp; canEdit: boolean; onCl
             })}>{pending ? "Saving…" : "Save next action"}</Button>
           </div>
         )}
-        <p className="text-[12px] text-muted">Lead score and estimate status arrive with Phase 2 (scoring) and Phase 4 (estimates).</p>
+        {canEdit && (
+          <div className="space-y-1"><Label htmlFor="stage">Stage</Label>
+            <Select id="stage" className="w-full" value={opp.stage_id ?? ""} disabled={pending} onChange={(e) => { const to = e.target.value; start(async () => {
+              const r = await moveOpportunity(opp.id, to);
+              report(r.ok ? { ok: true, message: "Moved" } : r);
+              if (r.ok) { onClose(); router.refresh(); }
+            }); }}>
+              {!opp.stage_id && <option value="">Not in this pipeline</option>}
+              {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+          </div>
+        )}
       </div>
     </Dialog>
   );

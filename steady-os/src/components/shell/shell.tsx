@@ -26,6 +26,8 @@ type Props = {
   activeLocationId: string;
   brand: Brand;
   unread: number;
+  /** Things waiting per screen, shown as a small count next to its name. */
+  counts?: Record<string, number>;
   aiEnabled?: boolean;
   children: React.ReactNode;
 };
@@ -41,7 +43,15 @@ function subscribeSidebar(cb: () => void) {
 }
 const noopSubscribe = () => () => {};
 
-export function Shell({ nav, user, locations, activeLocationId, brand, unread, aiEnabled = false, children }: Props) {
+function Count({ n, className }: { n: number; className?: string }) {
+  return (
+    <span className={cn("tabular rounded-full bg-primary px-1.5 text-[10.5px] font-semibold leading-4 text-white", className)}>
+      {n > 99 ? "99+" : n}<span className="sr-only"> waiting</span>
+    </span>
+  );
+}
+
+export function Shell({ nav, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, children }: Props) {
   const [aiOpen, setAiOpen] = useState(false);
   const collapsed = useSyncExternalStore(subscribeSidebar, () => localStorage.getItem(SIDEBAR_KEY) === "collapsed", () => false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -70,7 +80,7 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, a
   const brandStyle = { "--brand": brand.primaryColor, "--brand-accent": brand.accentColor } as React.CSSProperties;
 
   const flat = nav.flatMap((g) => g.items);
-  const tabs = ["/dashboard", "/pipeline", "/leads", "/conversations"].map((h) => flat.find((i) => i.href === h)).filter((i) => i !== undefined);
+  const tabs = ["/actions", "/conversations", "/leads", "/pipeline"].map((h) => flat.find((i) => i.href === h)).filter((i) => i !== undefined);
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
   const sidebar = (isMobile: boolean) => {
@@ -115,6 +125,7 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, a
                       >
                         <NavIcon name={item.icon} className={cn("size-[17px] shrink-0", active ? "text-primary" : "text-muted group-hover:text-foreground")} />
                         {wide && <span className="truncate">{item.label}</span>}
+                        {wide && counts[item.href] > 0 && <Count n={counts[item.href]} className="ml-auto" />}
                       </Link>
                     </li>
                   );
@@ -186,7 +197,10 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, a
           return (
             <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined}
               className={cn("flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium", active ? "bg-primary-soft text-primary" : "text-muted")}>
-              <NavIcon name={t.icon} className="size-5" />
+              <span className="relative">
+                <NavIcon name={t.icon} className="size-5" />
+                {counts[t.href] > 0 && <Count n={counts[t.href]} className="absolute -right-3.5 -top-1.5" />}
+              </span>
               <span className="truncate">{t.label === "Conversations" ? "Inbox" : t.label}</span>
             </Link>
           );

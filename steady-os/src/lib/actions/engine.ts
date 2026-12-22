@@ -1,5 +1,6 @@
 import "server-only";
 import { withSystem } from "@/lib/db";
+import { callWindow, FOLLOW_UP_DAYS } from "@/lib/actions/cadence";
 import { isComplaint, scoreTask, type TaskKind } from "@/lib/actions/scoring";
 
 type Candidate = {
@@ -50,7 +51,7 @@ export async function recomputeActions(locationId: string, now = new Date()) {
     for (const r of await tx<Any[]>`
       select cv.id as conversation_id, cv.last_message_at, cv.last_message_preview, ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id
       from conversations cv join contacts ct on ct.id = cv.contact_id
-      where cv.location_id = ${locationId} and cv.status = 'open' and cv.last_message_direction = 'inbound'
+      where cv.location_id = ${locationId} and ct.lifecycle <> 'not_lead' and cv.status = 'open' and cv.last_message_direction = 'inbound'
         and cv.last_message_at < ${now}::timestamptz - interval '15 minutes'
         and cv.last_message_at > ${now}::timestamptz - interval '14 days'`) {
       const complaint = isComplaint(r.last_message_preview);
@@ -70,10 +71,11 @@ export async function recomputeActions(locationId: string, now = new Date()) {
     for (const r of await tx<Any[]>`
       select m.id as message_id, m.sent_at, ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id
       from messages m join contacts ct on ct.id = m.contact_id
-      where m.location_id = ${locationId} and m.channel in ('call', 'voicemail') and m.direction = 'inbound'
+      where m.location_id = ${locationId} and ct.lifecycle <> 'not_lead' and m.channel in ('call', 'voicemail') and m.direction = 'inbound'
         and (m.channel = 'voicemail' or lower(coalesce(m.status, '')) in ('no-answer', 'missed', 'busy', 'voicemail', 'failed', 'canceled'))
         and m.sent_at > ${now}::timestamptz - interval '48 hours'
-        and not exists (select 1 from messages o where o.contact_id = ct.id and o.direction = 'outbound' and o.sent_at > m.sent_at)`) {
+        and not exists (select 1 from messages o where o.contact_id = ct.id and o.direction = 'outbound' and o.sent_at > m.sent_at)
+        and not exists (select 1 from contact_attempts t where t.contact_id = ct.id and t.created_at > m.sent_at)`) {
       c.push({
         kind: "missed_call", dedupe: `missed_call:${r.message_id}`, title: `Call back ${name(r)}`,
         action: "Return the call now; if there is no answer, text that you tried to reach them.",
@@ -156,14 +158,44 @@ export async function recomputeActions(locationId: string, now = new Date()) {
       });
     }
 
-    // 9. High-intent leads (lead score 70+) nobody has reached out to in the last 3 days.
+    // 9. Leads still unreached: call twice a day for 14 days, until they answer, reply, book, or the deal closes.
+    const [{ timezone }] = await tx<{ timezone: string }[]>`select timezone from locations where id = ${locationId}`;
+    const window = callWindow(now, timezone);
+    if (window) {
+      for (const r of await tx<Any[]>`
+        select ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id, coalesce(ct.ghl_created_at, ct.created_at) as created,
+          (select count(*)::int from contact_attempts t where t.contact_id = ct.id)
+            + (select count(*)::int from messages m where m.contact_id = ct.id and m.channel = 'call' and m.direction = 'outbound') as calls
+        from contacts ct
+        where ct.location_id = ${locationId} and ct.lifecycle = 'lead' and not ct.dnd and ct.phone is not null
+          and ct.first_contacted_at is not null
+          and coalesce(ct.ghl_created_at, ct.created_at) > ${now}::timestamptz - make_interval(days => ${FOLLOW_UP_DAYS})
+          and not exists (select 1 from contact_attempts t where t.contact_id = ct.id
+            and (t.outcome = 'reached' or t.created_at >= ${window.start} or t.created_at > ${now}::timestamptz - interval '2 hours'))
+          and not exists (select 1 from messages m where m.contact_id = ct.id
+            and (m.direction = 'inbound' or (m.channel = 'call' and (coalesce(m.call_duration_seconds, 0) >= 60
+              or m.sent_at >= ${window.start} or m.sent_at > ${now}::timestamptz - interval '2 hours'))))
+          and not exists (select 1 from appointments a where a.contact_id = ct.id and a.status not in ('cancelled', 'invalid'))
+          and not exists (select 1 from opportunities o where o.contact_id = ct.id and o.status <> 'open')`) {
+        const day = Math.floor((now.getTime() - new Date(r.created).getTime()) / 86400_000) + 1;
+        c.push({
+          kind: "call_again", dedupe: `call_again:${r.id}:${window.key}`, title: `Call ${name(r)} again`,
+          action: `Day ${day} of ${FOLLOW_UP_DAYS}, ${r.calls === 0 ? "no calls yet" : r.calls === 1 ? "1 call so far" : `${r.calls} calls so far`}. If there is no answer, send a short text offering a free in-home water test.`,
+          dueAt: window.end, contactId: r.id, ownerGhlUserId: r.assigned_ghl_user_id, value: avg,
+        });
+      }
+    }
+
+    // 10. High-intent leads (lead score 70+) nobody has reached out to in the last 3 days.
     for (const r of await tx<Any[]>`
       select ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id, coalesce(ls.override_score, ls.score) as score,
         (select max(sent_at) from messages m where m.contact_id = ct.id and m.direction = 'inbound') as last_inbound
       from lead_scores ls join contacts ct on ct.id = ls.contact_id
       where ls.location_id = ${locationId} and coalesce(ls.override_score, ls.score) >= 70 and ct.lifecycle = 'lead' and not ct.dnd
         and not exists (select 1 from messages o where o.contact_id = ct.id and o.direction = 'outbound' and o.sent_at > ${now}::timestamptz - interval '3 days')
+        and not exists (select 1 from contact_attempts t where t.contact_id = ct.id and t.created_at > ${now}::timestamptz - interval '3 days')
         and not exists (select 1 from appointments a where a.contact_id = ct.id and a.status in ('booked', 'confirmed') and a.starts_at > ${now})`) {
+      if (c.some((t) => t.contactId === r.id && (t.kind === "new_lead" || t.kind === "call_again"))) continue; // already on the list to call
       c.push({
         kind: "hot_lead", dedupe: `hot:${r.id}`, title: `Reach out to ${name(r)} (lead score ${r.score})`,
         action: "They look ready to buy. Call, answer their questions, and offer the next open water test time.",

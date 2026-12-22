@@ -1,6 +1,7 @@
 import "server-only";
 import type { Tx } from "@/lib/db";
 import { QUALIFIED_STAGES } from "@/lib/metrics/definitions";
+import { leadSources, spendInRange } from "@/lib/metrics/sources";
 
 export type Range = { from: Date; to: Date };
 export type DrillRow = { id: string; label: string; detail: string; at: Date | null; href: string };
@@ -12,7 +13,7 @@ const ratio = (n: number, d: number) => (d > 0 ? n / d : null);
 export const COMPUTE: Record<string, (tx: Tx, loc: string, r: Range) => Promise<number | null>> = {
   async total_leads(tx, loc, r) {
     const [x] = await tx<Any[]>`select count(*)::int as n from contacts
-      where location_id = ${loc} and lifecycle <> 'archived'
+      where location_id = ${loc} and lifecycle not in ('archived', 'not_lead')
         and coalesce(ghl_created_at, created_at) >= ${r.from} and coalesce(ghl_created_at, created_at) < ${r.to}`;
     return x.n;
   },
@@ -21,7 +22,7 @@ export const COMPUTE: Record<string, (tx: Tx, loc: string, r: Range) => Promise<
       join opportunities o on o.contact_id = c.id
       join opportunity_stage_history h on h.opportunity_id = o.id
       join pipeline_stages s on s.id = h.to_stage_id
-      where c.location_id = ${loc} and c.lifecycle <> 'archived'
+      where c.location_id = ${loc} and c.lifecycle not in ('archived', 'not_lead')
         and coalesce(c.ghl_created_at, c.created_at) >= ${r.from} and coalesce(c.ghl_created_at, c.created_at) < ${r.to}
         and s.steady_stage::text = any(${QUALIFIED_STAGES as unknown as string[]})`;
     return x.n;
@@ -29,7 +30,7 @@ export const COMPUTE: Record<string, (tx: Tx, loc: string, r: Range) => Promise<
   async lead_response_time(tx, loc, r) {
     const [x] = await tx<Any[]>`select percentile_cont(0.5) within group (
         order by extract(epoch from (first_contacted_at - coalesce(ghl_created_at, created_at))) / 60)::float as m
-      from contacts where location_id = ${loc} and first_contacted_at is not null
+      from contacts where location_id = ${loc} and lifecycle not in ('archived', 'not_lead') and first_contacted_at is not null
         and coalesce(ghl_created_at, created_at) >= ${r.from} and coalesce(ghl_created_at, created_at) < ${r.to}
         and first_contacted_at >= coalesce(ghl_created_at, created_at)`;
     return x.m;
@@ -40,14 +41,14 @@ export const COMPUTE: Record<string, (tx: Tx, loc: string, r: Range) => Promise<
           select 1 from messages m where m.contact_id = c.id and m.sent_at >= coalesce(c.ghl_created_at, c.created_at)
             and (m.direction = 'inbound' or (m.channel = 'call' and coalesce(m.call_duration_seconds, 0) > 0))
         ))::int as reached
-      from contacts c where c.location_id = ${loc} and c.lifecycle <> 'archived'
+      from contacts c where c.location_id = ${loc} and c.lifecycle not in ('archived', 'not_lead')
         and coalesce(c.ghl_created_at, c.created_at) >= ${r.from} and coalesce(c.ghl_created_at, c.created_at) < ${r.to}`;
     return ratio(x.reached, x.total);
   },
   async booking_rate(tx, loc, r) {
     const [x] = await tx<Any[]>`select count(*)::int as total,
         count(*) filter (where exists (select 1 from appointments a where a.contact_id = c.id and a.status <> 'invalid' and a.kind not in ('installation', 'service')))::int as booked
-      from contacts c where c.location_id = ${loc} and c.lifecycle <> 'archived'
+      from contacts c where c.location_id = ${loc} and c.lifecycle not in ('archived', 'not_lead')
         and coalesce(c.ghl_created_at, c.created_at) >= ${r.from} and coalesce(c.ghl_created_at, c.created_at) < ${r.to}`;
     return ratio(x.booked, x.total);
   },
@@ -78,13 +79,28 @@ export const COMPUTE: Record<string, (tx: Tx, loc: string, r: Range) => Promise<
       where location_id = ${loc} and status = 'open'`;
     return x.v;
   },
+  async ad_spend(tx, loc, r) {
+    const rows = await spendInRange(tx, loc, r);
+    return rows.length > 0 ? rows.reduce((s, x) => s + x.amount, 0) : null;
+  },
+  async cost_per_lead(tx, loc, r) {
+    const paid = (await leadSources(tx, loc, r)).filter((s) => s.spend > 0);
+    return ratio(paid.reduce((s, x) => s + x.spend, 0), paid.reduce((s, x) => s + x.leads, 0));
+  },
+  async cac(tx, loc, r) {
+    const spend = await COMPUTE.ad_spend(tx, loc, r);
+    if (!spend) return null;
+    const [x] = await tx<Any[]>`select count(*)::int as won from opportunities
+      where location_id = ${loc} and status = 'won' and won_at >= ${r.from} and won_at < ${r.to}`;
+    return ratio(spend, x.won);
+  },
 };
 
 /** The records behind each metric, for drill-down. Capped at 500 rows. */
 export const DRILL: Record<string, (tx: Tx, loc: string, r: Range) => Promise<DrillRow[]>> = {
   async total_leads(tx, loc, r) {
     const rows = await tx<Any[]>`select id, full_name, email, phone, source, coalesce(ghl_created_at, created_at) as at from contacts
-      where location_id = ${loc} and lifecycle <> 'archived'
+      where location_id = ${loc} and lifecycle not in ('archived', 'not_lead')
         and coalesce(ghl_created_at, created_at) >= ${r.from} and coalesce(ghl_created_at, created_at) < ${r.to}
       order by at desc limit 500`;
     return rows.map((x) => ({ id: x.id, label: x.full_name ?? x.email ?? x.phone ?? "Unnamed", detail: x.source ?? "No source recorded", at: x.at, href: `/customers/${x.id}` }));
@@ -93,7 +109,7 @@ export const DRILL: Record<string, (tx: Tx, loc: string, r: Range) => Promise<Dr
     const rows = await tx<Any[]>`select distinct on (c.id) c.id, c.full_name, c.email, s.name as stage, h.changed_at as at
       from contacts c join opportunities o on o.contact_id = c.id
       join opportunity_stage_history h on h.opportunity_id = o.id join pipeline_stages s on s.id = h.to_stage_id
-      where c.location_id = ${loc} and c.lifecycle <> 'archived'
+      where c.location_id = ${loc} and c.lifecycle not in ('archived', 'not_lead')
         and coalesce(c.ghl_created_at, c.created_at) >= ${r.from} and coalesce(c.ghl_created_at, c.created_at) < ${r.to}
         and s.steady_stage::text = any(${QUALIFIED_STAGES as unknown as string[]})
       order by c.id, h.changed_at limit 500`;
@@ -102,7 +118,7 @@ export const DRILL: Record<string, (tx: Tx, loc: string, r: Range) => Promise<Dr
   async lead_response_time(tx, loc, r) {
     const rows = await tx<Any[]>`select id, full_name, email, first_contacted_at as at,
         extract(epoch from (first_contacted_at - coalesce(ghl_created_at, created_at))) / 60 as mins
-      from contacts where location_id = ${loc} and first_contacted_at is not null
+      from contacts where location_id = ${loc} and lifecycle not in ('archived', 'not_lead') and first_contacted_at is not null
         and coalesce(ghl_created_at, created_at) >= ${r.from} and coalesce(ghl_created_at, created_at) < ${r.to}
       order by mins desc limit 500`;
     return rows.map((x) => ({ id: x.id, label: x.full_name ?? x.email ?? "Unnamed", detail: `First contact after ${Math.round(Number(x.mins))} min`, at: x.at, href: `/customers/${x.id}` }));
@@ -113,7 +129,7 @@ export const DRILL: Record<string, (tx: Tx, loc: string, r: Range) => Promise<Dr
   async booking_rate(tx, loc, r) {
     const rows = await tx<Any[]>`select c.id, c.full_name, c.email, coalesce(c.ghl_created_at, c.created_at) as at,
         exists (select 1 from appointments a where a.contact_id = c.id and a.status <> 'invalid' and a.kind not in ('installation', 'service')) as booked
-      from contacts c where c.location_id = ${loc} and c.lifecycle <> 'archived'
+      from contacts c where c.location_id = ${loc} and c.lifecycle not in ('archived', 'not_lead')
         and coalesce(c.ghl_created_at, c.created_at) >= ${r.from} and coalesce(c.ghl_created_at, c.created_at) < ${r.to}
       order by booked, at desc limit 500`;
     return rows.map((x) => ({ id: x.id, label: x.full_name ?? x.email ?? "Unnamed", detail: x.booked ? "Booked" : "Not booked", at: x.at, href: `/customers/${x.id}` }));
@@ -136,6 +152,17 @@ export const DRILL: Record<string, (tx: Tx, loc: string, r: Range) => Promise<Dr
     return rows.map((x) => ({ id: x.id, label: x.full_name ?? x.name ?? "Opportunity", detail: `$${Number(x.monetary_value).toLocaleString("en-US")}`, at: x.at, href: x.contact_id ? `/customers/${x.contact_id}` : "/pipeline" }));
   },
   async avg_won_value(tx, loc, r) {
+    return DRILL.won_value(tx, loc, r);
+  },
+  async ad_spend(tx, loc, r) {
+    const rows = await spendInRange(tx, loc, r);
+    return rows.map((x) => ({ id: `${x.source}|${x.campaign}`, label: x.source, detail: `${x.campaign ? `${x.campaign} · ` : ""}$${Math.round(x.amount).toLocaleString("en-US")}`, at: null, href: "/sources" }));
+  },
+  async cost_per_lead(tx, loc, r) {
+    const rows = (await leadSources(tx, loc, r)).filter((s) => s.spend > 0);
+    return rows.map((x) => ({ id: x.source, label: x.source, detail: `$${Math.round(x.spend).toLocaleString("en-US")} for ${x.leads} lead${x.leads === 1 ? "" : "s"}`, at: null, href: "/sources" }));
+  },
+  async cac(tx, loc, r) {
     return DRILL.won_value(tx, loc, r);
   },
   async open_pipeline(tx, loc) {

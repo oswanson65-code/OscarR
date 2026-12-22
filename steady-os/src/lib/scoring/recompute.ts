@@ -40,7 +40,7 @@ export async function recomputeLeadScores(locationId: string, now = new Date()) 
           where r.channel = 'all' or r.channel in ('sms', 'email')), false)
           and exists (select 1 from consent_records r where r.contact_id = c.id) as all_revoked
       from contacts c
-      where c.location_id = ${locationId} and c.lifecycle <> 'archived'`;
+      where c.location_id = ${locationId} and c.lifecycle not in ('archived', 'not_lead')`;
 
     for (const r of rows) {
       const lastInbound = r.last_inbound ? new Date(r.last_inbound) : null;

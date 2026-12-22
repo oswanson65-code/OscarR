@@ -1,8 +1,9 @@
 import "server-only";
-import { claim, complete, fail, type JobRow } from "@/lib/jobs/queue";
-import { importEntity, processWebhookEvent, pushContactAssignment, pushNewContact, pushOpportunity, sendMessage, type ImportEntity } from "@/lib/ghl/sync";
+import { claim, complete, enqueue, fail, type JobRow } from "@/lib/jobs/queue";
+import { IMPORT_ORDER, importEntity, processWebhookEvent, pushContactAssignment, pushNewContact, pushOpportunity, sendMessage, type ImportEntity } from "@/lib/ghl/sync";
 import { recomputeActions } from "@/lib/actions/engine";
 import { recomputeLeadScores } from "@/lib/scoring/recompute";
+import { reclassifyContacts } from "@/lib/leads/reclassify";
 import { runAutomations } from "@/lib/automations/run";
 import { GhlApiError, NotConnectedError } from "@/lib/ghl/client";
 import { withSystem } from "@/lib/db";
@@ -21,10 +22,11 @@ export const handlers: Record<string, Handler> = {
   "ghl.workflows.sync": (j) => syncWorkflows(j.location_id!),
   "ghl.workflow.enroll": (j) => runEnrollment(String(j.payload.enrollmentId)),
   "ghl.workflow.remove": (j) => runRemoval(String(j.payload.enrollmentId)),
-  // Data changed: refresh lead scores first (the action center uses them), then the action list, then automations.
+  // Data changed: sort leads from everyone else, refresh lead scores (the action center uses them), then the action list, then automations.
   "actions.recompute": async (j) => {
     // Opt-outs and closed deals end workflow enrollments first, before anything new is proposed.
     await enforceEnrollmentStops(j.location_id!);
+    await reclassifyContacts(j.location_id!);
     await recomputeLeadScores(j.location_id!);
     await recomputeActions(j.location_id!);
     await runAutomations(j.location_id!);
@@ -52,12 +54,21 @@ export async function runWorker({ budgetMs = 50_000, batch = 10 } = {}) {
         const dead = await fail(job, msg, retryable);
         if (dead) {
           stats.dead++;
-          await notifyFailure(job, msg);
+          // Reporting a failure must never stop the other jobs in this batch.
+          await notifyFailure(job, msg).catch((err) => console.error("could not record a job failure", err));
+          await continueImport(job, e).catch((err) => console.error("could not continue the import", err));
         } else stats.retried++;
       }
     }
   }
   return stats;
+}
+
+/** One part of a sync failing for good (say, a missing permission) must not keep the parts after it from running. */
+async function continueImport(job: JobRow, e: unknown) {
+  if (job.type !== "ghl.import" || e instanceof NotConnectedError) return;
+  const next = IMPORT_ORDER[IMPORT_ORDER.indexOf(job.payload.entity as ImportEntity) + 1];
+  if (next) await enqueue("ghl.import", { entity: next, cursor: null, mode: job.payload.mode }, { locationId: job.location_id });
 }
 
 async function notifyFailure(job: JobRow, msg: string) {
@@ -67,7 +78,7 @@ async function notifyFailure(job: JobRow, msg: string) {
       await tx`update opportunities set sync_state = 'push_failed' where id = ${String(job.payload.opportunityId)}`;
     }
     if (job.type === "ghl.send.message") {
-      await tx`update messages set status = 'failed' where id = ${String(job.payload.messageId)}`;
+      await tx`update messages set status = 'failed' where id = ${String(job.payload.messageId)} and status <> 'unconfirmed'`;
     }
     if (job.type === "ghl.workflow.enroll") {
       await tx`update workflow_enrollments set status = 'failed', error = ${msg.slice(0, 500)} where id = ${String(job.payload.enrollmentId)} and status = 'queued'`;
@@ -78,7 +89,7 @@ async function notifyFailure(job: JobRow, msg: string) {
     // Tell the people who manage integrations for this location.
     await tx`
       insert into notifications (profile_id, location_id, kind, title, body, link)
-      select distinct m.profile_id, ${job.location_id}, 'sync_failure', 'A GoHighLevel sync step failed',
+      select distinct m.profile_id, ${job.location_id}::uuid, 'sync_failure', 'A GoHighLevel sync step failed',
              ${`${job.type}: ${msg.slice(0, 300)}`}, '/integrations'
       from memberships m join locations l on l.organization_id = m.organization_id
       join role_permissions rp on rp.role = m.role and rp.permission = 'integrations.manage'

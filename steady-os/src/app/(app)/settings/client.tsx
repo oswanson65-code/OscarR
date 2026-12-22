@@ -6,7 +6,7 @@ import { report } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/server/mutations";
 import type { Brand } from "@/lib/auth/context";
 import {
-  inviteUser, mapStage, revokeInvitation, saveBrand, saveLocation, saveTarget, setCalendarKind, updateMembership,
+  inviteUser, mapStage, setMainPipeline, revokeInvitation, saveBrand, saveLocation, saveTarget, setCalendarKind, updateMembership,
 } from "./actions";
 
 function useReport(state: ActionResult | null) {
@@ -75,6 +75,20 @@ export function StageSelect({ id, value, options }: { id: string; value: string;
       start(async () => { const r = await mapStage(id, next); report(r); if (!r.ok) setV(prev); });
     }}>
       <option value="">Not mapped</option>
+      {options.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
+    </Select>
+  );
+}
+
+export function MainPipelineSelect({ value, options }: { value: string; options: { v: string; l: string }[] }) {
+  const [v, setV] = useState(value);
+  const [pending, start] = useTransition();
+  return (
+    <Select value={v} disabled={pending} aria-label="Main pipeline" onChange={(e) => {
+      const next = e.target.value; const prev = v; setV(next);
+      start(async () => { const r = await setMainPipeline(next); report(r); if (!r.ok) setV(prev); });
+    }}>
+      {!v && <option value="">Choose one</option>}
       {options.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
     </Select>
   );

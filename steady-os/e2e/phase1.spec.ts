@@ -9,7 +9,7 @@ async function signInAs(page: Page, role: string) {
 test("owner sees every Phase 1 screen with the demo banner", async ({ page }) => {
   await signInAs(page, "owner");
   for (const [path, heading] of [
-    ["/dashboard", /^Good (morning|afternoon|evening)/], ["/actions", "Daily action center"], ["/leads", "Leads"], ["/pipeline", "Pipeline"],
+    ["/dashboard", /^Good (morning|afternoon|evening)/], ["/actions", "Today"], ["/leads", "Leads"], ["/pipeline", "Pipeline"],
     ["/conversations", "Conversations"], ["/appointments", "Appointments"], ["/customers", "Customers"],
     ["/integrations", "Integrations"], ["/settings", "Settings"],
   ] as const) {
@@ -37,7 +37,7 @@ test("metric drill-down shows formula and source", async ({ page }) => {
 test("a sales rep can work the action center but not reach admin screens", async ({ page }) => {
   await signInAs(page, "sales-rep");
   await page.goto("/actions");
-  const first = page.locator("ol > li").first();
+  const first = page.locator("ol > li", { has: page.getByRole("button", { name: "Done" }) }).first();
   const title = await first.locator("h2").textContent();
   await first.getByRole("button", { name: "Done" }).click();
   await expect(page.getByText("Marked done")).toBeVisible();

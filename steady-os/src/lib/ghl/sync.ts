@@ -1,13 +1,13 @@
 import "server-only";
 import { withSystem, type Tx } from "@/lib/db";
-import { ghlFor, GhlClient } from "@/lib/ghl/client";
+import { ghlFor, GhlApiError, GhlClient, UnconfirmedError } from "@/lib/ghl/client";
 import {
-  guessSteadyStage, mapAppointment, mapAttribution, mapContact, mapMessage, mapOpportunity, opportunityFieldsHash,
+  guessSteadyStage, mainPipelineScore, mapAppointment, mapAttribution, mapContact, mapMessage, mapOpportunity, opportunityFieldsHash,
 } from "@/lib/ghl/mappers";
 import {
   contactIdFor, upsertAppointment, upsertContact, upsertMessage, upsertOpportunity, type Loc,
 } from "@/lib/ghl/store";
-import { enqueue } from "@/lib/jobs/queue";
+import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
 import { inQuietHours, nextSendTime } from "@/lib/followup/compliance";
 import { markConnection, markSyncSuccess, logActivity } from "@/lib/integrations/status";
 
@@ -43,9 +43,11 @@ export async function fetchAndStoreContact(client: GhlClient, l: Loc, ghlContact
   try {
     const res = await client.request<{ contact: Any }>("GET", `/contacts/${encodeURIComponent(ghlContactId)}`);
     if (!res?.contact) return null;
-    return withSystem((tx) => upsertContact(tx, l, mapContact(res.contact), mapAttribution(res.contact)));
-  } catch {
-    return null;
+    return await withSystem((tx) => upsertContact(tx, l, mapContact(res.contact), mapAttribution(res.contact)));
+  } catch (e) {
+    // Deleted in GoHighLevel: nothing to store. Anything else is rethrown so the job retries instead of losing the lead.
+    if (e instanceof GhlApiError && (e.status === 404 || (e.status === 400 && /not found/i.test(e.detail)))) return null;
+    throw e;
   }
 }
 
@@ -94,10 +96,10 @@ export async function importEntity(locationId: string, entity: ImportEntity, cur
       case "pipelines": {
         const res = await client.request<{ pipelines: Any[] }>("GET", "/opportunities/pipelines", { query: { locationId: ghlLoc } });
         await withSystem(async (tx) => {
-          for (const [i, p] of (res.pipelines ?? []).entries()) {
+          for (const p of res.pipelines ?? []) {
             const [pl] = await tx<{ id: string }[]>`
-              insert into pipelines (location_id, ghl_id, name, is_default, raw)
-              values (${l.id}, ${p.id}, ${p.name}, ${i === 0}, ${tx.json(p)})
+              insert into pipelines (location_id, ghl_id, name, raw)
+              values (${l.id}, ${p.id}, ${p.name}, ${tx.json(p)})
               on conflict (location_id, ghl_id) do update set name = excluded.name, raw = excluded.raw
               returning id`;
             for (const [j, s] of (p.stages ?? []).entries()) {
@@ -108,6 +110,11 @@ export async function importEntity(locationId: string, entity: ImportEntity, cur
             }
             count++;
           }
+          // The main pipeline is the one that covers the most of the sales process, until a person picks one in Settings.
+          const [chosen] = await tx`select 1 from pipelines where location_id = ${l.id} and is_default and default_source = 'manual'`;
+          const best = (res.pipelines ?? []).map((p) => ({ id: p.id, score: mainPipelineScore(p.name ?? "", (p.stages ?? []).map((s: Any) => String(s.name ?? ""))) }))
+            .sort((a, b) => b.score - a.score)[0];
+          if (!chosen && best) await tx`update pipelines set is_default = (ghl_id = ${best.id}) where location_id = ${l.id} and is_default <> (ghl_id = ${best.id})`;
         });
         break;
       }
@@ -204,7 +211,13 @@ export async function importEntity(locationId: string, entity: ImportEntity, cur
         const res = await client.request<{ conversations: Any[] }>("GET", "/conversations/search", {
           query: { locationId: ghlLoc, limit: 100, sort: "desc", sortBy: "last_message_date" },
         });
+        const known = new Map((await withSystem((tx) => tx<{ ghl_id: string; at: Date | null }[]>`
+          select ghl_id, last_message_at as at from conversations where location_id = ${l.id} and ghl_id = any(${(res.conversations ?? []).map((c) => String(c.id))})`))
+          .map((r) => [r.ghl_id, r.at?.getTime() ?? 0]));
         for (const conv of res.conversations ?? []) {
+          // A repair run only opens conversations with something newer than our copy.
+          const last = conv.lastMessageDate ? new Date(conv.lastMessageDate).getTime() : NaN;
+          if (mode === "reconcile" && Number.isFinite(last) && (known.get(String(conv.id)) ?? 0) >= last) continue;
           const contactId = await resolveContact(client, l, conv.contactId ?? null);
           const msgs = await client.request<{ messages: Any }>("GET", `/conversations/${encodeURIComponent(conv.id)}/messages`, {
             query: { limit: 50 },
@@ -242,7 +255,7 @@ export async function importEntity(locationId: string, entity: ImportEntity, cur
     if (following) await enqueue("ghl.import", { entity: following, cursor: null, mode }, { locationId });
     else {
       await logActivity(l.connection_id, "info", mode === "initial" ? "Initial import finished" : "Reconciliation finished");
-      await enqueue("actions.recompute", {}, { locationId, idempotencyKey: `actions:${locationId}:${Math.floor(Date.now() / 60_000)}` });
+      await enqueueRecompute(locationId);
     }
   }
   return count;
@@ -315,7 +328,7 @@ export async function processWebhookEvent(eventId: number) {
   }
 
   await setStatus(echo ? "echo" : "processed");
-  await enqueue("actions.recompute", {}, { locationId: l.id, idempotencyKey: `actions:${l.id}:${Math.floor(Date.now() / 60_000)}` });
+  await enqueueRecompute(l.id);
 }
 
 /** Pushes a Steady OS pipeline change to GoHighLevel and records the write so its echo is recognised. */
@@ -342,11 +355,17 @@ export async function pushNewContact(contactId: string) {
     from contacts where id = ${contactId}`);
   if (!c || c.ghl_id) return;
   const client = await ghlFor(c.location_id);
-  const res = await client.request<{ contact: Any }>("POST", "/contacts/", {
+  const created = client.request<{ contact: Any }>("POST", "/contacts/", {
     body: {
       locationId: client.ghlLocationId, firstName: c.first_name ?? undefined, lastName: c.last_name ?? undefined,
       email: c.email ?? undefined, phone: c.phone ?? undefined, source: c.source ?? "Steady OS", postalCode: c.postal_code ?? undefined,
     },
+  });
+  // Already in GoHighLevel (entered there, or an earlier try got through): link to that contact.
+  const res = await created.catch(async (e) => {
+    const existing = e instanceof GhlApiError && e.status === 400 ? existingContactId(e.detail) : null;
+    if (!existing) throw e;
+    return client.request<{ contact: Any }>("GET", `/contacts/${encodeURIComponent(existing)}`);
   });
   const ghlId = res.contact?.id;
   if (!ghlId) throw new Error("GoHighLevel did not return a contact id");
@@ -361,6 +380,15 @@ export async function pushNewContact(contactId: string) {
       await tx`update contacts set ghl_id = ${ghlId}, sync_state = 'synced', raw = ${tx.json(res.contact)} where id = ${c.id}`;
     }
   });
+}
+
+function existingContactId(detail: string): string | null {
+  try {
+    const id = JSON.parse(detail)?.meta?.contactId;
+    return typeof id === "string" && id ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 const CHANNEL_TO_GHL: Record<string, string> = { sms: "SMS", email: "Email" };
@@ -383,17 +411,32 @@ export async function sendMessage(localMessageId: string) {
     await enqueue("ghl.send.message", { messageId: m.id }, { locationId: m.location_id, idempotencyKey: `send:${m.id}:${at.getTime()}`, runAfter: at });
     return;
   }
+  const setStatus = (status: string) => withSystem((tx) => tx`update messages set status = ${status} where id = ${m.id}`);
+  // An earlier run stopped partway through sending, so it may already have reached the customer.
+  if (m.status === "sending") {
+    await setStatus("unconfirmed");
+    throw new UnconfirmedError("sending this message");
+  }
   const client = await ghlFor(m.location_id);
-  const res = await client.request<{ messageId?: string; conversationId?: string }>("POST", "/conversations/messages", {
-    body: { type: CHANNEL_TO_GHL[m.channel], contactId: m.contact_ghl_id, message: m.body, subject: m.subject ?? undefined },
-  });
+  await setStatus("sending");
+  let res: { messageId?: string; conversationId?: string };
+  try {
+    res = await client.request("POST", "/conversations/messages", {
+      body: { type: CHANNEL_TO_GHL[m.channel], contactId: m.contact_ghl_id, message: m.body, subject: m.subject ?? undefined },
+      once: "sending this message",
+    });
+  } catch (e) {
+    await setStatus(e instanceof UnconfirmedError ? "unconfirmed" : m.status);
+    throw e;
+  }
+  const wasScheduled = m.status === "scheduled";
   await withSystem(async (tx) => {
     if (res.messageId) {
       const [dupe] = await tx`select 1 from messages where location_id = ${m.location_id} and ghl_id = ${res.messageId}`;
       if (dupe) await tx`delete from messages where id = ${m.id}`;
-      else await tx`update messages set ghl_id = ${res.messageId}, status = 'sent', sent_at = case when status = 'scheduled' then now() else sent_at end where id = ${m.id}`;
+      else await tx`update messages set ghl_id = ${res.messageId}, status = 'sent', sent_at = case when ${wasScheduled} then now() else sent_at end where id = ${m.id}`;
     } else {
-      await tx`update messages set status = 'sent', sent_at = case when status = 'scheduled' then now() else sent_at end where id = ${m.id}`;
+      await tx`update messages set status = 'sent', sent_at = case when ${wasScheduled} then now() else sent_at end where id = ${m.id}`;
     }
     if (res.conversationId) {
       await tx`update conversations set ghl_id = coalesce(ghl_id, ${res.conversationId})

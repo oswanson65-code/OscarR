@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/basic";
 import { Dialog } from "@/components/ui/dialog";
 import { report, toast } from "@/components/ui/toast";
-import { assignContact, createLead, logContactAttempt, type ActionResult } from "@/lib/server/mutations";
+import { assignContact, createLead, logContactAttempt, setLeadStatus, type ActionResult } from "@/lib/server/mutations";
 
 export function LeadFilters({ status, days, q, source, sources }: { status: string; days: number; q: string; source: string; sources: string[] }) {
   const router = useRouter();
@@ -25,9 +25,9 @@ export function LeadFilters({ status, days, q, source, sources }: { status: stri
   }, [text]);
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
-      <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search name, phone or email" className="w-64" aria-label="Search leads" />
+      <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search name, phone or email" className="w-full sm:w-64" aria-label="Search leads" />
       <Select value={status} onChange={(e) => set("status", e.target.value === "all" ? "" : e.target.value)} aria-label="Contact status">
-        <option value="all">All statuses</option><option value="uncontacted">Not contacted</option><option value="contacted">Contacted</option><option value="booked">Water test booked</option>
+        <option value="all">All statuses</option><option value="uncontacted">Not contacted</option><option value="contacted">Contacted</option><option value="booked">Water test booked</option><option value="not_leads">Not leads (set aside)</option>
       </Select>
       <Select value={String(days)} onChange={(e) => set("days", e.target.value)} aria-label="Created within">
         <option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option>
@@ -88,6 +88,8 @@ export function LeadRowActions({ contactId, owner, users }: { contactId: string;
           {([["no_answer", "No answer"], ["left_voicemail", "Left voicemail"], ["reached", "Reached the customer"]] as const).map(([k, l]) => (
             <DropdownMenu.Item key={k} onSelect={() => run(() => logContactAttempt(contactId, k))} className="cursor-pointer rounded px-2 py-1.5 outline-none data-[highlighted]:bg-surface-muted">{l}</DropdownMenu.Item>
           ))}
+          <DropdownMenu.Separator className="my-1 h-px bg-border" />
+          <DropdownMenu.Item onSelect={() => run(() => setLeadStatus(contactId, false))} className="cursor-pointer rounded px-2 py-1.5 outline-none data-[highlighted]:bg-surface-muted">Not a lead</DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Label className="px-2 py-1 text-[11px] text-muted">Assign to</DropdownMenu.Label>
           {users.length === 0 && <div className="px-2 py-1.5 text-muted">No GoHighLevel users synced yet</div>}

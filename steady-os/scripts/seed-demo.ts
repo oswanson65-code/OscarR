@@ -184,6 +184,16 @@ async function main() {
     for (const [id, t] of [["total_leads", 180], ["booking_rate", 0.5], ["show_rate", 0.8], ["close_rate", 0.35], ["won_value", 100000], ["lead_response_time", 5]] as const) {
       await tx`insert into metric_targets (location_id, metric_id, period, target) values (${loc.id}, ${id}, 'month', ${t})`;
     }
+    // Sample ad spend for this month and the four before it, plus a typical install cost, so Lead sources has something to show.
+    await tx`update locations set direct_cost_per_install = 1900 where id = ${loc.id}`;
+    const today = new Date(now);
+    for (let back = 0; back < 5; back++) {
+      const month = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 1)).toISOString().slice(0, 10);
+      const part = back === 0 ? today.getUTCDate() / 31 : 1;
+      for (const [source, campaign, amount] of [["Facebook Ads", "Free Water Test", 1500], ["Facebook Ads", "Hard Water Fall Promo", 900], ["Google Ads", "Water Softener Charlotte", 1200], ["Google LSA", "LSA Water Treatment", 600]] as const) {
+        await tx`insert into marketing_spend (location_id, month, source, campaign, amount) values (${loc.id}, ${month}, ${source}, ${campaign}, ${Math.round(amount * part)})`;
+      }
+    }
     console.log(`Seeded demo location ${loc.id} with ${n} sample leads.`);
     (globalThis as { __demoLoc?: string }).__demoLoc = loc.id;
   });

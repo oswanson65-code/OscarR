@@ -105,7 +105,7 @@ After the first sync, open **Settings > Pipeline stages** and check the mapping 
 2. In Vercel, open the project > Settings > Environment Variables, add `ANTHROPIC_API_KEY` for Production, then redeploy.
 3. Open Integrations > Anthropic and press **Test connection**.
 
-Optional: `STEADY_AI_MODEL` (default `claude-opus-5-5`) and `STEADY_AI_EFFORT` (default `medium`).
+Optional: `STEADY_AI_MODEL` (default `claude-opus-5-6`) and `STEADY_AI_EFFORT` (default `medium`).
 
 How it works:
 

@@ -52,7 +52,9 @@ export class AnthropicProvider implements AiProvider {
       {
         model: this.model,
         max_tokens: 32000,
-        // Adaptive thinking is on by default for this model; effort sets how hard it thinks (default medium).
+        // Effort sets how hard the model thinks. Saved conversations replay its earlier reasoning, which the API rejects
+        // once the tools or instructions have changed (an app update, a new role); drop that reasoning instead of failing.
+        thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
         output_config: { effort: env().STEADY_AI_EFFORT },
         system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
         // Caches the whole conversation so far; later turns only pay full price for the new part.
@@ -60,7 +62,7 @@ export class AnthropicProvider implements AiProvider {
         tools: req.tools,
         messages: req.messages,
         // If the model declines on a safety classifier, the API retries the same request on a fallback model.
-        betas: ["server-side-fallback-2026-07-01"],
+        betas: ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"],
         fallbacks: "default",
       },
       { signal: req.signal },
