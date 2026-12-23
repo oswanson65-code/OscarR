@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { requirePage } from "@/lib/auth/context";
-import { NAV } from "@/lib/nav/items";
+import { CREATE, NAV } from "@/lib/nav/items";
 import { Shell } from "@/components/shell/shell";
 import { withUser } from "@/lib/db";
 import { freshenLocation } from "@/lib/jobs/freshen";
@@ -8,10 +8,9 @@ import { aiConfigured } from "@/lib/ai/provider";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requirePage();
-  // Only built modules show in the navigation; roadmap pages stay reachable at /soon/<module>.
   const nav = NAV.map((g) => ({
     label: g.label,
-    items: g.items.filter((i) => ctx.permissions.has(i.permission) && !i.phase),
+    items: g.items.filter((i) => ctx.permissions.has(i.permission)),
   })).filter((g) => g.items.length > 0);
   const [c] = await withUser(ctx.userId, (tx) => tx<{ notices: number; today: number; inbox: number }[]>`
     select (select count(*) from notifications where read_at is null)::int as notices,
@@ -23,6 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <Shell
       nav={nav}
+      create={CREATE.filter((c) => ctx.permissions.has(c.permission))}
       user={{ email: ctx.email, name: ctx.fullName, roles: ctx.roles }}
       locations={ctx.locations}
       activeLocationId={ctx.location.id}

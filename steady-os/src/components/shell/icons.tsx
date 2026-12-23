@@ -1,13 +1,13 @@
 import {
-  BadgeCheck, BarChart3, BookOpen, CalendarDays, DollarSign, Droplets, FileBarChart, FileText, IdCard, Image, KanbanSquare,
-  LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Package, Plug, Receipt, Repeat, Route, Settings, ShieldCheck,
-  Sparkles, TrendingUp, UserPlus, Users, Workflow, Wrench, GitBranch, Circle, type LucideIcon,
+  BadgeCheck, BarChart3, BellRing, BookOpen, CalendarDays, DollarSign, Droplets, FileBarChart, FileText, IdCard, Image, KanbanSquare,
+  LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Package, Plug, Receipt, Repeat, Route, Settings, ShieldCheck, Tags,
+  Sparkles, TrendingUp, Trophy, UserPlus, Users, Workflow, Wrench, GitBranch, Circle, type LucideIcon,
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
-  BadgeCheck, BarChart3, BookOpen, CalendarDays, DollarSign, Droplets, FileBarChart, FileText, IdCard, Image, KanbanSquare,
-  LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Package, Plug, Receipt, Repeat, Route, Settings, ShieldCheck,
-  Sparkles, TrendingUp, UserPlus, Users, Workflow, Wrench, GitBranch,
+  BadgeCheck, BarChart3, BellRing, BookOpen, CalendarDays, DollarSign, Droplets, FileBarChart, FileText, IdCard, Image, KanbanSquare,
+  LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Package, Plug, Receipt, Repeat, Route, Settings, ShieldCheck, Tags,
+  Sparkles, TrendingUp, Trophy, UserPlus, Users, Workflow, Wrench, GitBranch,
 };
 
 export function NavIcon({ name, className }: { name: string; className?: string }) {

@@ -51,9 +51,14 @@ export const PERMISSIONS = [
   "ai.use",
   "ai.approve",
   "automations.manage",
+  "jobs.view",
+  "jobs.edit",
+  "billing.view",
+  "billing.edit",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
+const BACK_OFFICE: Permission[] = ["jobs.view", "jobs.edit", "billing.view", "billing.edit"];
 const ALL_SALES: Permission[] = [
   "leads.view", "leads.edit", "pipeline.view", "pipeline.edit", "conversations.view", "conversations.reply",
   "appointments.view", "appointments.edit", "customers.view", "customers.edit",
@@ -62,28 +67,28 @@ const ALL_SALES: Permission[] = [
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: [
     "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
-    "integrations.manage", "settings.manage", "users.manage", "audit.view", "ai.use", "ai.approve", "automations.manage",
+    "integrations.manage", "settings.manage", "users.manage", "audit.view", "ai.use", "ai.approve", "automations.manage", ...BACK_OFFICE,
   ],
   executive_admin: [
     "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
-    "integrations.manage", "settings.manage", "audit.view", "ai.use", "ai.approve", "automations.manage",
+    "integrations.manage", "settings.manage", "audit.view", "ai.use", "ai.approve", "automations.manage", ...BACK_OFFICE,
   ],
   location_manager: [
     "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
-    "ai.use", "ai.approve", "automations.manage",
+    "ai.use", "ai.approve", "automations.manage", ...BACK_OFFICE,
   ],
   marketing_manager: ["actions.view", "leads.view", "pipeline.view", "customers.view", "marketing.view", "ai.use"],
-  sales_rep: ["actions.view", ...ALL_SALES, "ai.use", "ai.approve"],
+  sales_rep: ["actions.view", ...ALL_SALES, "ai.use", "ai.approve", ...BACK_OFFICE],
   appointment_setter: [
     "actions.view", "leads.view", "leads.edit", "pipeline.view", "pipeline.edit", "conversations.view",
-    "conversations.reply", "appointments.view", "appointments.edit", "customers.view", "ai.use", "ai.approve",
+    "conversations.reply", "appointments.view", "appointments.edit", "customers.view", "ai.use", "ai.approve", "jobs.view", "jobs.edit",
   ],
-  technician: ["actions.view", "appointments.view", "customers.view", "ai.use"],
+  technician: ["actions.view", "appointments.view", "customers.view", "ai.use", "jobs.view", "jobs.edit"],
   customer_service: [
     "actions.view", "leads.view", "pipeline.view", "conversations.view", "conversations.reply", "appointments.view",
-    "appointments.edit", "customers.view", "customers.edit", "ai.use", "ai.approve",
+    "appointments.edit", "customers.view", "customers.edit", "ai.use", "ai.approve", ...BACK_OFFICE,
   ],
-  accountant: ["actions.view", "dashboard.view", "finance.view", "customers.view", "ai.use"],
+  accountant: ["actions.view", "dashboard.view", "finance.view", "customers.view", "ai.use", "jobs.view", "billing.view", "billing.edit"],
 };
 
 export function permissionsFor(roles: readonly Role[]): Set<Permission> {

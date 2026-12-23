@@ -2,18 +2,26 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/ui/cn";
 
-export type DayPoint = { day: string; leads: number; won: number };
-type Metric = "won" | "leads";
+export type DayPoint = { day: string; leads: number; won: number; collected: number };
+type Metric = "won" | "collected" | "leads";
 type Props = {
   days: DayPoint[];
   label: string;
-  totals: { won: number; wonPrev: number | null; leads: number; leadsPrev: number | null };
+  totals: Record<Metric, { now: number; prev: number | null }>;
+  /** This month's booked revenue next to the monthly goal, when one is set. */
+  goal: { target: number; sold: number } | null;
+};
+
+const TABS: Record<Metric, { tab: string; name: string; note: string }> = {
+  won: { tab: "Revenue", name: "Won value", note: " · booked, not yet collected" },
+  collected: { tab: "Collected", name: "Money collected", note: "" },
+  leads: { tab: "Leads", name: "New leads", note: "" },
 };
 
 const usd = (n: number, compact = false) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0, notation: compact && Math.abs(n) >= 10000 ? "compact" : "standard" });
 const num = (n: number) => Math.round(n).toLocaleString("en-US");
-const fmt = (m: Metric, n: number, compact = false) => (m === "won" ? usd(n, compact) : num(n));
+const fmt = (m: Metric, n: number, compact = false) => (m === "leads" ? num(n) : usd(n, compact));
 const dayLabel = (iso: string, long = false) =>
   new Date(iso + "T12:00:00").toLocaleDateString("en-US", long ? { weekday: "short", month: "short", day: "numeric" } : { month: "short", day: "numeric" });
 
@@ -27,7 +35,7 @@ function axis(v: number, whole: boolean) {
   return { max: step * n, ticks: Array.from({ length: n + 1 }, (_, k) => k * step) };
 }
 
-export function HeroChart({ days, label, totals }: Props) {
+export function HeroChart({ days, label, totals, goal }: Props) {
   const [metric, setMetric] = useState<Metric>("won");
   const [hover, setHover] = useState<number | null>(null);
   const [width, setWidth] = useState(0);
@@ -42,9 +50,9 @@ export function HeroChart({ days, label, totals }: Props) {
     return () => ro.disconnect();
   }, []);
 
-  const values = days.map((d) => (metric === "won" ? d.won : d.leads));
-  const total = metric === "won" ? totals.won : totals.leads;
-  const prev = metric === "won" ? totals.wonPrev : totals.leadsPrev;
+  const values = days.map((d) => d[metric]);
+  const total = totals[metric].now;
+  const prev = totals[metric].prev;
   const change = prev !== null && prev !== 0 ? (total - prev) / Math.abs(prev) : null;
   const avg = days.length ? total / days.length : 0;
   const peakIdx = values.length ? values.indexOf(Math.max(...values)) : -1;
@@ -65,7 +73,9 @@ export function HeroChart({ days, label, totals }: Props) {
       d += ` C${mx},${y(pts[i - 1])} ${mx},${y(pts[i])} ${x(i)},${y(pts[i])}`;
     }
     const area = `${d} L${x(pts.length - 1)},${H - padB} L${x(0)},${H - padB} Z`;
-    const xl = pts.length > 2 ? [0, Math.floor((pts.length - 1) / 2), pts.length - 1] : [0, pts.length - 1];
+    // As many day labels as fit without touching, counted back from the last day.
+    const every = Math.max(1, Math.ceil((pts.length * 58) / iw));
+    const xl = pts.map((_, i) => i).filter((i) => (pts.length - 1 - i) % every === 0 && (i === 0 || x(i) >= padL + 24));
     return { d, area, x, y, ticks, xl, max };
   })();
 
@@ -77,17 +87,17 @@ export function HeroChart({ days, label, totals }: Props) {
   };
 
   const hv = hover !== null ? values[hover] : null;
-  const summary = `${metric === "won" ? "Won value" : "New leads"} per day, ${label}: total ${fmt(metric, total)}, daily average ${fmt(metric, avg)}, best day ${fmt(metric, peak)}.`;
+  const summary = `${TABS[metric].name} per day, ${label}: total ${fmt(metric, total)}, daily average ${fmt(metric, avg)}, best day ${fmt(metric, peak)}.`;
 
   return (
-    <section className="surface-hero relative overflow-hidden rounded-[22px] border shadow-card" aria-label="Revenue and leads">
+    <section className="surface-hero relative overflow-hidden h-full rounded-[22px] border shadow-card" aria-label="Revenue and leads">
       <div className="flex flex-wrap items-start justify-between gap-4 px-5 pt-5 md:px-7 md:pt-6">
         <div className="min-w-0">
           <div role="tablist" aria-label="Chart metric" className="inline-flex rounded-full border bg-surface/80 p-1 text-[13px] shadow-card backdrop-blur">
-            {(["won", "leads"] as const).map((m) => (
+            {(Object.keys(TABS) as Metric[]).map((m) => (
               <button key={m} role="tab" aria-selected={metric === m} onClick={() => { setMetric(m); setHover(null); }}
                 className={cn("rounded-full px-3.5 py-1.5 font-medium transition-colors", metric === m ? "bg-foreground text-background" : "text-muted hover:text-foreground")}>
-                {m === "won" ? "Revenue" : "Leads"}
+                {TABS[m].tab}
               </button>
             ))}
           </div>
@@ -103,7 +113,7 @@ export function HeroChart({ days, label, totals }: Props) {
             ) : null}
             <span className="text-muted">
               {change !== null ? `vs ${fmt(metric, prev ?? 0)} the period before` : "No earlier period to compare"}
-              {metric === "won" ? " · booked, not yet collected" : ""}
+              {TABS[metric].note}
             </span>
           </div>
         </div>
@@ -115,6 +125,14 @@ export function HeroChart({ days, label, totals }: Props) {
           <dd className="col-start-2 text-[11.5px] text-muted">{peakIdx >= 0 && peak > 0 ? dayLabel(days[peakIdx].day) : "—"}</dd>
         </dl>
       </div>
+
+      {goal && metric === "won" && (
+        <div className="mx-5 mt-4 flex items-center gap-3 text-[12.5px] md:mx-7">
+          <span className="shrink-0 text-muted">This month&apos;s goal</span>
+          <span className="h-2 flex-1 overflow-hidden rounded-full bg-primary/12"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, (goal.sold / goal.target) * 100)}%` }} /></span>
+          <span className="tabular shrink-0 font-medium">{usd(goal.sold)} of {usd(goal.target)}</span>
+        </div>
+      )}
 
       <div ref={box} className="relative mt-2 px-2 pb-3 md:px-4" role="img" aria-label={summary}>
         {geo && (
@@ -137,7 +155,7 @@ export function HeroChart({ days, label, totals }: Props) {
             ))}
             {geo.xl.map((i) => (
               <text key={i} x={geo.x(i)} y={H - 6} fontSize="11" fill="var(--muted)"
-                textAnchor={i === 0 ? "start" : i === geo.xl[geo.xl.length - 1] ? "end" : "middle"}>
+                textAnchor={i === 0 ? "start" : i === values.length - 1 ? "end" : "middle"}>
                 {days[Math.min(i, days.length - 1)] ? dayLabel(days[Math.min(i, days.length - 1)].day) : ""}
               </text>
             ))}

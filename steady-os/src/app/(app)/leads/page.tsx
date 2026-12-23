@@ -61,7 +61,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       <PageHeader
         title="Leads"
         description={status === "not_leads" ? "Contacts set aside: automated emails, teammates and anyone you marked. They stay in GoHighLevel." : `${rows.length} lead${rows.length === 1 ? "" : "s"} in the last ${days} days`}
-        actions={<div className="flex items-center gap-2"><RefreshScoresButton />{canEdit && <NewLeadButton />}</div>}
+        actions={<div className="flex items-center gap-2"><RefreshScoresButton />{canEdit && <NewLeadButton key={sp.new ?? ""} startOpen={!!sp.new} />}</div>}
       />
       <LeadFilters status={status} days={days} q={q} source={source} sources={sources} />
       {rows.length === 0 ? (

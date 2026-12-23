@@ -5,9 +5,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useTheme } from "next-themes";
 import { DropdownMenu, Popover } from "radix-ui";
-import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, X, MapPin, Check, Sparkles, Maximize2 } from "lucide-react";
+import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, X, MapPin, Check, Sparkles, Maximize2, Plus } from "lucide-react";
 import { Chat } from "@/components/ai/chat";
-import type { NavGroup } from "@/lib/nav/items";
+import type { NavGroup, NavItem } from "@/lib/nav/items";
 import type { LocationSummary, Brand } from "@/lib/auth/context";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { cn } from "@/lib/ui/cn";
@@ -21,6 +21,7 @@ import {
 
 type Props = {
   nav: NavGroup[];
+  create: Pick<NavItem, "label" | "href" | "icon">[];
   user: { email: string; name: string | null; roles: Role[] };
   locations: LocationSummary[];
   activeLocationId: string;
@@ -51,7 +52,7 @@ function Count({ n, className }: { n: number; className?: string }) {
   );
 }
 
-export function Shell({ nav, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, children }: Props) {
+export function Shell({ nav, create, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, children }: Props) {
   const [aiOpen, setAiOpen] = useState(false);
   const collapsed = useSyncExternalStore(subscribeSidebar, () => localStorage.getItem(SIDEBAR_KEY) === "collapsed", () => false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -80,7 +81,7 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, c
   const brandStyle = { "--brand": brand.primaryColor, "--brand-accent": brand.accentColor } as React.CSSProperties;
 
   const flat = nav.flatMap((g) => g.items);
-  const tabs = ["/actions", "/conversations", "/leads", "/pipeline"].map((h) => flat.find((i) => i.href === h)).filter((i) => i !== undefined);
+  const tabs = ["/actions", "/schedule", "/conversations", "/leads"].map((h) => flat.find((i) => i.href === h)).filter((i) => i !== undefined);
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
   const sidebar = (isMobile: boolean) => {
@@ -104,6 +105,7 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, c
           )}
         </div>
         {wide && <LocationSwitcher locations={locations} activeId={activeLocationId} />}
+        {create.length > 0 && <CreateMenu items={create} wide={wide} onPick={() => setMobileOpen(false)} />}
         <div className="flex-1 overflow-y-auto px-3 pb-3 pt-1">
           {nav.map((g) => (
             <div key={g.label} className="mb-4">
@@ -167,7 +169,7 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, c
             className="hidden h-10 w-full max-w-md items-center gap-2.5 rounded-full border bg-surface px-4 text-[13.5px] text-muted shadow-card transition-colors hover:border-primary/40 md:flex"
           >
             <Search className="size-4" />
-            <span>Search customers, deals or pages</span>
+            <span>Search customers, jobs, invoices or pages</span>
             <kbd className="ml-auto rounded-md border bg-surface-muted px-1.5 py-0.5 font-sans text-[11px]">⌘K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-1">
@@ -201,7 +203,7 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, c
                 <NavIcon name={t.icon} className="size-5" />
                 {counts[t.href] > 0 && <Count n={counts[t.href]} className="absolute -right-3.5 -top-1.5" />}
               </span>
-              <span className="truncate">{t.label === "Conversations" ? "Inbox" : t.label}</span>
+              <span className="truncate">{t.label}</span>
             </Link>
           );
         })}
@@ -232,6 +234,28 @@ export function Shell({ nav, user, locations, activeLocationId, brand, unread, c
       )}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} nav={nav} />
       <Toaster />
+    </div>
+  );
+}
+
+function CreateMenu({ items, wide, onPick }: { items: Props["create"]; wide: boolean; onPick: () => void }) {
+  const router = useRouter();
+  return (
+    <div className={cn("px-3 pb-3", !wide && "flex justify-center px-0")}>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger aria-label="Create" className={cn("flex h-10 items-center justify-center gap-2 rounded-xl bg-foreground text-[13.5px] font-medium text-background transition-opacity hover:opacity-90", wide ? "w-full" : "w-10")}>
+          <Plus className="size-4" />{wide && "Create"}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align="start" sideOffset={6} className="z-[60] min-w-56 rounded-xl border bg-surface p-1 shadow-pop">
+            {items.map((i) => (
+              <DropdownMenu.Item key={i.href} onSelect={() => { onPick(); router.push(i.href); }} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] outline-none data-[highlighted]:bg-surface-muted">
+                <NavIcon name={i.icon} className="size-4 text-muted" /> {i.label}
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
     </div>
   );
 }

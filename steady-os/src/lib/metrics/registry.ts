@@ -79,6 +79,20 @@ export const COMPUTE: Record<string, (tx: Tx, loc: string, r: Range) => Promise<
       where location_id = ${loc} and status = 'open'`;
     return x.v;
   },
+  // Nothing until the first invoice or plan exists, so an unused feature never reads as a real zero.
+  async collected_revenue(tx, loc, r) {
+    const [x] = await tx<Any[]>`select (select coalesce(sum(amount), 0) from payments where location_id = ${loc} and received_at >= ${r.from} and received_at < ${r.to})::float as v,
+      exists (select 1 from invoices where location_id = ${loc}) as used`;
+    return x.used ? x.v : null;
+  },
+  async outstanding_revenue(tx, loc) {
+    const [x] = await tx<Any[]>`select coalesce(sum(total - amount_paid) filter (where status = 'sent'), 0)::float as v, count(*)::int as n from invoices where location_id = ${loc}`;
+    return x.n > 0 ? x.v : null;
+  },
+  async mrr(tx, loc) {
+    const [x] = await tx<Any[]>`select coalesce(sum(price / bill_every_months) filter (where status = 'active'), 0)::float as v, count(*)::int as n from service_plans where location_id = ${loc}`;
+    return x.n > 0 ? x.v : null;
+  },
   async ad_spend(tx, loc, r) {
     const rows = await spendInRange(tx, loc, r);
     return rows.length > 0 ? rows.reduce((s, x) => s + x.amount, 0) : null;
@@ -153,6 +167,21 @@ export const DRILL: Record<string, (tx: Tx, loc: string, r: Range) => Promise<Dr
   },
   async avg_won_value(tx, loc, r) {
     return DRILL.won_value(tx, loc, r);
+  },
+  async collected_revenue(tx, loc, r) {
+    const rows = await tx<Any[]>`select p.id, p.amount, p.method, p.received_at as at, p.invoice_id, i.number, c.full_name from payments p join invoices i on i.id = p.invoice_id left join contacts c on c.id = p.contact_id
+      where p.location_id = ${loc} and p.received_at >= ${r.from} and p.received_at < ${r.to} order by p.received_at desc limit 500`;
+    return rows.map((x) => ({ id: x.id, label: x.full_name ?? `Invoice #${x.number}`, detail: `$${Number(x.amount).toLocaleString("en-US")} by ${x.method} on invoice #${x.number}`, at: x.at, href: `/invoices/${x.invoice_id}` }));
+  },
+  async outstanding_revenue(tx, loc) {
+    const rows = await tx<Any[]>`select i.id, i.number, i.total - i.amount_paid as owed, i.due_on::text as due, i.sent_at as at, c.full_name from invoices i left join contacts c on c.id = i.contact_id
+      where i.location_id = ${loc} and i.status = 'sent' and i.total > i.amount_paid order by i.due_on limit 500`;
+    return rows.map((x) => ({ id: x.id, label: x.full_name ?? `Invoice #${x.number}`, detail: `$${Number(x.owed).toLocaleString("en-US")} due ${x.due} on invoice #${x.number}`, at: x.at, href: `/invoices/${x.id}` }));
+  },
+  async mrr(tx, loc) {
+    const rows = await tx<Any[]>`select p.id, p.name, p.price, p.bill_every_months as every, p.created_at as at, c.full_name from service_plans p left join contacts c on c.id = p.contact_id
+      where p.location_id = ${loc} and p.status = 'active' order by p.price / p.bill_every_months desc limit 500`;
+    return rows.map((x) => ({ id: x.id, label: x.full_name ?? x.name, detail: `${x.name} · $${Number(x.price).toLocaleString("en-US")} every ${x.every === 1 ? "month" : `${x.every} months`}`, at: x.at, href: "/plans" }));
   },
   async ad_spend(tx, loc, r) {
     const rows = await spendInRange(tx, loc, r);

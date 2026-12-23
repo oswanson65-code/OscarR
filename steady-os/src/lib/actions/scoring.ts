@@ -9,9 +9,10 @@
  */
 export type TaskKind =
   | "missed_call" | "customer_complaint" | "unanswered_message" | "new_lead" | "unconfirmed_appointment"
-  | "no_show" | "overdue_follow_up" | "estimate_follow_up" | "appointment_today" | "hot_lead" | "call_again" | "custom";
+  | "no_show" | "overdue_follow_up" | "estimate_follow_up" | "appointment_today" | "hot_lead" | "call_again" | "custom"
+  | "job_to_schedule" | "invoice_to_send" | "invoice_overdue";
 
-export const TASK_GROUPS = { calls: "Calls", replies: "Replies", appointments: "Appointments", follow_ups: "Follow-ups" } as const;
+export const TASK_GROUPS = { calls: "Calls", replies: "Replies", appointments: "Appointments", follow_ups: "Follow-ups", office: "Jobs and money" } as const;
 export type TaskGroup = keyof typeof TASK_GROUPS;
 
 export const TASK_KINDS: Record<TaskKind, { label: string; base: number; group: TaskGroup }> = {
@@ -26,6 +27,9 @@ export const TASK_KINDS: Record<TaskKind, { label: string; base: number; group: 
   overdue_follow_up: { label: "Overdue follow-up", base: 45, group: "follow_ups" },
   estimate_follow_up: { label: "Estimate follow-up", base: 40, group: "follow_ups" },
   appointment_today: { label: "Appointment today", base: 30, group: "appointments" },
+  job_to_schedule: { label: "Job needs a time", base: 55, group: "office" },
+  invoice_overdue: { label: "Overdue invoice", base: 50, group: "office" },
+  invoice_to_send: { label: "Invoice to send", base: 45, group: "office" },
   custom: { label: "Follow-up task", base: 50, group: "follow_ups" },
 };
 

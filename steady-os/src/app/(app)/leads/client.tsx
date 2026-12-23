@@ -40,9 +40,11 @@ export function LeadFilters({ status, days, q, source, sources }: { status: stri
   );
 }
 
-export function NewLeadButton() {
-  const [open, setOpen] = useState(false);
+export function NewLeadButton({ startOpen = false }: { startOpen?: boolean }) {
+  const [open, setOpenState] = useState(startOpen);
   const router = useRouter();
+  // Opened from the Create button: closing clears the link, so Create can open it again.
+  const setOpen = (o: boolean) => { setOpenState(o); if (!o && startOpen) router.replace("/leads"); };
   const [state, action, pending] = useActionState<ActionResult | null, FormData>(async (prev, form) => {
     const r = await createLead(prev, form);
     if (r.ok) { report(r); setOpen(false); router.refresh(); }

@@ -21,7 +21,7 @@ test("owner sees every Phase 1 screen with the demo banner", async ({ page }) =>
 
 test("growth simulator recalculates from its inputs", async ({ page }) => {
   await signInAs(page, "owner");
-  await page.goto("/dashboard");
+  await page.goto("/reports");
   await page.getByRole("button", { name: "Reset" }).click();
   await expect(page.getByText("$140,000")).toBeVisible();
   await page.getByLabel("Monthly ad budget").fill("20000");

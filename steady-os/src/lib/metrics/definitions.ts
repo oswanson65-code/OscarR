@@ -74,16 +74,16 @@ export const METRICS: MetricDef[] = [
     source: "GoHighLevel opportunities",
   },
   {
-    id: "collected_revenue", label: "Collected revenue", group: "Revenue", format: "currency", higherIsBetter: true, status: "needs_integration",
-    formula: "Sum of successful payments received in the period, net of refunds.", source: "Stripe and QuickBooks", requires: "Stripe or QuickBooks (Phase 4 and 5)",
+    id: "collected_revenue", label: "Collected revenue", group: "Revenue", format: "currency", higherIsBetter: true, status: "live",
+    formula: "Sum of payments recorded in the period.", source: "Payments recorded on Steady CRM invoices",
   },
   {
-    id: "outstanding_revenue", label: "Outstanding revenue", group: "Revenue", format: "currency", higherIsBetter: false, status: "needs_integration",
-    formula: "Sum of unpaid invoice balances at the end of the period.", source: "Steady OS invoices and QuickBooks", requires: "Invoices (Phase 4)",
+    id: "outstanding_revenue", label: "Outstanding revenue", group: "Revenue", format: "currency", higherIsBetter: false, status: "live", snapshot: true,
+    formula: "Sum of what is still owed on sent invoices right now. Drafts are not counted.", source: "Steady CRM invoices",
   },
   {
-    id: "mrr", label: "Monthly recurring revenue", group: "Revenue", format: "currency", higherIsBetter: true, status: "needs_integration",
-    formula: "Sum of active membership plan prices normalised to one month.", source: "Steady OS memberships and Stripe", requires: "Memberships (Phase 4)",
+    id: "mrr", label: "Monthly recurring revenue", group: "Revenue", format: "currency", higherIsBetter: true, status: "live", snapshot: true,
+    formula: "Price of every active service plan, spread to one month. Paused plans are not counted.", source: "Steady CRM service plans",
   },
   {
     id: "ad_spend", label: "Advertising spend", group: "Marketing", format: "currency", higherIsBetter: false, status: "live",
@@ -102,7 +102,7 @@ export const METRICS: MetricDef[] = [
   },
   {
     id: "roas", label: "Return on ad spend", group: "Marketing", format: "percent", higherIsBetter: true, status: "needs_integration",
-    formula: "Collected revenue attributed to ads divided by advertising spend.", source: "Ad accounts, attribution and payments", requires: "Ad accounts and payments (Phases 3 and 4)",
+    formula: "Collected revenue attributed to ads divided by advertising spend.", source: "Ad accounts, attribution and payments", requires: "Ad accounts (Phase 3)",
   },
   {
     id: "gross_profit", label: "Gross profit", group: "Profit", format: "currency", higherIsBetter: true, status: "needs_integration",
