@@ -5,7 +5,12 @@ import { followUpRecommendations, loadReach, type Recommendation } from "@/lib/f
 import { createSystemApproval } from "@/lib/ai/approvals";
 import { AUTOMATION_TEMPLATES, TEMPLATE_BY_ID, mergeConfig, type AutomationConfig } from "@/lib/automations/templates";
 import type { FollowUpKind } from "@/lib/followup/kinds";
+import { activeSchedules, loadChannels } from "@/lib/own/settings";
+import type { ScheduleId } from "@/lib/own/schedules";
 import { checkEnrollment } from "@/lib/workflows/enroll";
+
+/** Automations that a Steady CRM follow-up schedule replaces while it is on. */
+const COVERED: Partial<Record<FollowUpKind, ScheduleId>> = { speed_to_lead: "new_lead", no_reply: "new_lead", appointment_confirmation: "water_test", estimate: "quote" };
 
 type AutomationRow = {
   id: string; location_id: string; organization_id: string; template: FollowUpKind; enabled: boolean; mode: "test" | "live";
@@ -39,8 +44,11 @@ export async function runAutomations(locationId: string, opts: { force?: boolean
       for update skip locked`;
     if (autos.length === 0) return { ran: 0, created: 0 };
     const [loc] = await tx<{ timezone: string; is_demo: boolean }[]>`select timezone, is_demo from locations where id = ${locationId}`;
+    const running = activeSchedules(await loadChannels(tx, locationId));
     let created = 0;
     for (const a of autos) {
+      const covered = COVERED[a.template];
+      if (covered && running.has(covered)) continue;
       if (!TEMPLATE_BY_ID[a.template]) continue;
       created += await runOne(tx, a, loc.timezone, now);
       await tx`update automations set last_run_at = ${now} where id = ${a.id}`;

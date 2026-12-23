@@ -6,6 +6,7 @@ import { ensureConversation } from "@/lib/ghl/store";
 import { fillTemplate, nextSendTime, pickChannel, type Channel, type ContactReach } from "@/lib/followup/compliance";
 import { loadReach } from "@/lib/followup/recommend";
 import { insertInvoice, localToday, newChecklist, nextNumber, notifyTeam, publicUrl } from "@/lib/backoffice/flow";
+import { activeSchedules, loadChannels } from "@/lib/own/settings";
 import { loadSettings, type BackOfficeSettings } from "@/lib/backoffice/settings";
 import { MESSAGE_KINDS, nextOccurrence, usd, type MessageKind } from "@/lib/backoffice/types";
 
@@ -32,6 +33,7 @@ export async function runBackOffice(locationId: string, now = new Date()) {
     const today = await localToday(tx, locationId, now);
     await tx`update estimates set status = 'expired' where location_id = ${locationId} and status in ('sent', 'viewed') and expires_on < ${today}`;
     const plans = await runPlans(tx, loc, s, today, now);
+    if (activeSchedules(await loadChannels(tx, locationId)).has("quote")) s.messages.estimate_follow_up.on = false; // the longer schedule covers it
     const messages = s.messageMode === "off" ? 0 : await runMessages(tx, loc, s, today, now);
     return { ...plans, messages };
   });
@@ -155,7 +157,7 @@ async function runMessages(tx: Tx, loc: Loc, s: BackOfficeSettings, today: strin
 
 const isFrequency = (r: ContactReach, now: Date) => pickChannel({ ...r, outboundSinceReply: [] }, now).check.ok;
 
-/** Puts a message in the customer's conversation and queues it for GoHighLevel. Demo locations never send. */
+/** Puts a message in the customer's conversation and queues it to send. Demo locations never send. */
 export async function queueMessage(tx: Tx, loc: { id: string; is_demo: boolean }, m: { contactId: string; channel: Channel; body: string; subject?: string; sentBy: string | null; sendAt: Date; now: Date }) {
   const conv = await ensureConversation(tx, loc.id, null, m.contactId);
   const later = m.sendAt.getTime() > m.now.getTime();

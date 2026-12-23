@@ -10,8 +10,8 @@ import type { AppointmentRow, AttributionRow, ContactRow, MessageRow, Opportunit
 export type Loc = { id: string; organization_id: string };
 
 export async function upsertContact(tx: Tx, loc: Loc, c: ContactRow, attribution: AttributionRow | null): Promise<string> {
-  const [prev] = await tx<{ id: string; dnd: boolean }[]>`
-    select id, dnd from contacts where location_id = ${loc.id} and ghl_id = ${c.ghl_id}`;
+  const [prev] = await tx<{ id: string; dnd: boolean; opted_out_at: Date | null }[]>`
+    select id, dnd, opted_out_at from contacts where location_id = ${loc.id} and ghl_id = ${c.ghl_id}`;
   const [row] = await tx<{ id: string }[]>`
     insert into contacts (organization_id, location_id, ghl_id, first_name, last_name, email, phone, address1, city, state,
       postal_code, source, tags, dnd, dnd_settings, assigned_ghl_user_id, custom_fields, ghl_created_at, ghl_updated_at, raw, sync_state)
@@ -22,7 +22,8 @@ export async function upsertContact(tx: Tx, loc: Loc, c: ContactRow, attribution
     on conflict (location_id, ghl_id) do update set
       first_name = excluded.first_name, last_name = excluded.last_name, email = excluded.email, phone = excluded.phone,
       address1 = excluded.address1, city = excluded.city, state = excluded.state, postal_code = excluded.postal_code,
-      source = coalesce(excluded.source, contacts.source), tags = excluded.tags, dnd = excluded.dnd,
+      source = coalesce(excluded.source, contacts.source), tags = excluded.tags, 
+      dnd = excluded.dnd or contacts.opted_out_at is not null, -- an opt-out made directly with us stands
       dnd_settings = excluded.dnd_settings, assigned_ghl_user_id = excluded.assigned_ghl_user_id,
       custom_fields = excluded.custom_fields, ghl_created_at = coalesce(contacts.ghl_created_at, excluded.ghl_created_at),
       ghl_updated_at = excluded.ghl_updated_at, raw = excluded.raw, sync_state = 'synced'
@@ -36,7 +37,7 @@ export async function upsertContact(tx: Tx, loc: Loc, c: ContactRow, attribution
   if (row && c.dnd && !prev?.dnd) {
     await tx`insert into consent_records (contact_id, location_id, channel, status, method, evidence)
       values (${id}, ${loc.id}, 'all', 'revoked', 'ghl_dnd', ${tx.json({ dndSettings: c.dnd_settings })})`;
-  } else if (row && !c.dnd && prev?.dnd) {
+  } else if (row && !c.dnd && prev?.dnd && !prev.opted_out_at) {
     await tx`insert into consent_records (contact_id, location_id, channel, status, method, evidence)
       values (${id}, ${loc.id}, 'all', 'granted', 'ghl_dnd', ${tx.json({ dndSettings: c.dnd_settings })})`;
   }

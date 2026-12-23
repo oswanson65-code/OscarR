@@ -164,7 +164,7 @@ const sendMessage: Executor<"send_message"> = async (tx, ctx, p, meta) => {
   return {
     status: scheduled && !ctx.location.isDemo ? "scheduled" : "executed",
     message: ctx.location.isDemo ? "Approved. Demo location, so nothing was sent."
-      : scheduled ? `Approved. It is quiet hours, so it will send at ${when}.` : "Approved and sending through GoHighLevel.",
+      : scheduled ? `Approved. It is quiet hours, so it will send at ${when}.` : "Approved and sending.",
     result: { messageId: m.id, conversationId: conv.id, sendAt: sendAt.toISOString() },
     jobs,
   };

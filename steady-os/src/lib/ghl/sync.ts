@@ -8,6 +8,9 @@ import {
   contactIdFor, upsertAppointment, upsertContact, upsertMessage, upsertOpportunity, type Loc,
 } from "@/lib/ghl/store";
 import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
+import { sendDirect, SendError } from "@/lib/messaging/send";
+import { optOut } from "@/lib/own/contacts";
+import { loadChannels } from "@/lib/own/settings";
 import { inQuietHours, nextSendTime } from "@/lib/followup/compliance";
 import { markConnection, markSyncSuccess, logActivity } from "@/lib/integrations/status";
 
@@ -375,9 +378,15 @@ export async function pushNewContact(contactId: string) {
       // The ContactCreate webhook got here first: keep that row and move our notes onto it.
       await tx`update internal_notes set contact_id = ${dupe.id} where contact_id = ${c.id}`;
       await tx`update tasks set contact_id = ${dupe.id} where contact_id = ${c.id}`;
-      for (const table of ["estimates", "work_orders", "invoices", "payments", "service_plans"]) {
+      for (const table of ["appointments", "conversations", "messages", "contact_attempts", "estimates", "work_orders", "invoices", "payments", "service_plans"]) {
         await tx`update ${tx(table)} set contact_id = ${dupe.id} where contact_id = ${c.id}`;
       }
+      await tx`insert into consent_records (contact_id, location_id, channel, status, method, evidence, recorded_by, recorded_at)
+        select ${dupe.id}, location_id, channel, status, method, evidence, recorded_by, recorded_at from consent_records where contact_id = ${c.id}`;
+      await tx`update contacts d set opted_out_at = x.opted_out_at, dnd = true from contacts x where d.id = ${dupe.id} and x.id = ${c.id} and x.opted_out_at is not null`;
+      // The follow-up key names the contact, so it moves too. Otherwise the same step would go out again.
+      await tx`update followup_sends f set contact_id = ${dupe.id}, dedupe_key = replace(dedupe_key, ${c.id}, ${dupe.id}) where contact_id = ${c.id}
+        and not exists (select 1 from followup_sends o where o.location_id = f.location_id and o.dedupe_key = replace(f.dedupe_key, ${c.id}, ${dupe.id}))`;
       await tx`delete from contacts where id = ${c.id}`;
     } else {
       await tx`update contacts set ghl_id = ${ghlId}, sync_state = 'synced', raw = ${tx.json(res.contact)} where id = ${c.id}`;
@@ -396,14 +405,17 @@ function existingContactId(detail: string): string | null {
 
 const CHANNEL_TO_GHL: Record<string, string> = { sms: "SMS", email: "Email" };
 
-/** Sends a reply typed in Steady OS through GoHighLevel. Consent was checked before the job was queued and is checked again here. */
+/** Sends an outbound message through whichever service the location uses for that channel. Consent was checked before the job was queued and is checked again here. */
 export async function sendMessage(localMessageId: string) {
   const [m] = await withSystem((tx) => tx<Any[]>`
-    select m.id, m.location_id, m.channel, m.body, m.subject, m.ghl_id, m.status, c.ghl_id as contact_ghl_id, c.dnd,
+    select m.id, m.location_id, m.channel, m.body, m.subject, m.ghl_id, m.provider_id, m.status, m.contact_id, c.ghl_id as contact_ghl_id, c.dnd, c.phone, c.email::text,
+      coalesce((select status = 'revoked' from consent_records r where r.contact_id = c.id and r.channel in (m.channel, 'all') order by recorded_at desc limit 1), false) as revoked,
       l.timezone, l.quiet_hours_start::text as qs, l.quiet_hours_end::text as qe
     from messages m join contacts c on c.id = m.contact_id join locations l on l.id = m.location_id where m.id = ${localMessageId}`);
-  if (!m || m.ghl_id) return;
-  if (m.dnd) {
+  if (!m || m.ghl_id || m.provider_id) return;
+  const channels = await withSystem((tx) => loadChannels(tx, m.location_id));
+  const via = m.channel === "sms" ? channels.smsVia : m.channel === "email" ? channels.emailVia : "gohighlevel";
+  if (m.dnd || (via !== "gohighlevel" && m.revoked)) {
     await withSystem((tx) => tx`update messages set status = 'blocked_dnd' where id = ${m.id}`);
     return;
   }
@@ -419,6 +431,21 @@ export async function sendMessage(localMessageId: string) {
   if (m.status === "sending") {
     await setStatus("unconfirmed");
     throw new UnconfirmedError("sending this message");
+  }
+  if (via !== "gohighlevel") {
+    await setStatus("sending");
+    try {
+      const sent = await sendDirect(channels, { id: m.id, channel: m.channel, contactId: m.contact_id, phone: m.phone, email: m.email, body: m.body ?? "", subject: m.subject });
+      await withSystem((tx) => tx`update messages set provider = ${via}, provider_id = ${sent.id}, status = 'sent', sent_at = case when ${m.status === "scheduled"} then now() else sent_at end where id = ${m.id}`);
+    } catch (e) {
+      if (e instanceof SendError && e.optedOut) {
+        await withSystem((tx) => optOut(tx, m.contact_id, "carrier", { messageId: m.id }));
+        return void (await setStatus("blocked_dnd"));
+      }
+      await setStatus(e instanceof SendError && e.unconfirmed ? "unconfirmed" : m.status);
+      throw e;
+    }
+    return;
   }
   const client = await ghlFor(m.location_id);
   await setStatus("sending");
@@ -447,6 +474,14 @@ export async function sendMessage(localMessageId: string) {
           and not exists (select 1 from conversations where location_id = ${m.location_id} and ghl_id = ${res.conversationId})`;
     }
   });
+}
+
+/** An opt-out made directly with us also has to stop any GoHighLevel workflow that is still running. */
+export async function pushOptOut(contactId: string, optedOut: boolean) {
+  const [c] = await withSystem((tx) => tx<Any[]>`select location_id, ghl_id from contacts where id = ${contactId}`);
+  if (!c?.ghl_id) return;
+  const client = await ghlFor(c.location_id);
+  await client.request("PUT", `/contacts/${encodeURIComponent(c.ghl_id)}`, { body: { dnd: optedOut } });
 }
 
 /** Writes a Steady OS lead-owner change back to GoHighLevel. */

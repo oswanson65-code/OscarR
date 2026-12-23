@@ -7,8 +7,10 @@ import { supabasePublicConfig } from "@/lib/supabase/public-config";
  * Real authorization happens on the server for every page, action and query (and in Postgres RLS).
  */
 const PUBLIC = [/^\/login/, /^\/auth\//, /^\/api\/webhooks\//, /^\/api\/cron\//, /^\/api\/integrations\/(crm|ghl)\/callback/, /^\/api\/health/,
-  // Estimate and invoice links customers open without an account. The long random token in the address is the key.
-  /^\/(e|i)\/[\w-]{20,}$/];
+  // Estimate, invoice, visit and unsubscribe links customers open without an account. The long random token in the address is the key.
+  /^\/(e|i|b|u)\/[\w-]{20,}$/,
+  // The public booking page, only served when the location turned it on.
+  /^\/book\/[a-z0-9-]{3,60}$/];
 
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;

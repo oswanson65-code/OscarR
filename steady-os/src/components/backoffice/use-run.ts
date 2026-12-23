@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { report } from "@/components/ui/toast";
-import type { Result } from "@/lib/backoffice/mutations";
+import type { Result } from "@/lib/backoffice/action";
 
 /** Runs a back office action, shows the outcome, and follows where it leads. */
 export function useRun() {
