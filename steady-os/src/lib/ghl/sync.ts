@@ -10,6 +10,7 @@ import {
 import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
 import { sendDirect, SendError } from "@/lib/messaging/send";
 import { optOut } from "@/lib/own/contacts";
+import { ownsPipeline } from "@/lib/own/pipeline";
 import { loadChannels } from "@/lib/own/settings";
 import { inQuietHours, nextSendTime } from "@/lib/followup/compliance";
 import { markConnection, markSyncSuccess, logActivity } from "@/lib/integrations/status";
@@ -76,6 +77,8 @@ export async function importEntity(locationId: string, entity: ImportEntity, cur
   const runId = await startRun(l.connection_id, mode, entity);
   let count = 0;
   let next: Any | null = null;
+  // Deals kept in Steady CRM are not overwritten with GoHighLevel's copy.
+  const own = await withSystem((tx) => ownsPipeline(tx, l.id));
 
   try {
     switch (entity) {
@@ -97,6 +100,7 @@ export async function importEntity(locationId: string, entity: ImportEntity, cur
         break;
       }
       case "pipelines": {
+        if (own) break;
         const res = await client.request<{ pipelines: Any[] }>("GET", "/opportunities/pipelines", { query: { locationId: ghlLoc } });
         await withSystem(async (tx) => {
           for (const p of res.pipelines ?? []) {
@@ -168,6 +172,7 @@ export async function importEntity(locationId: string, entity: ImportEntity, cur
         break;
       }
       case "opportunities": {
+        if (own) break;
         let startAfter = cursor?.startAfter as string | undefined;
         let startAfterId = cursor?.startAfterId as string | undefined;
         for (let page = 0; page < PAGES_PER_RUN; page++) {
@@ -298,6 +303,7 @@ export async function processWebhookEvent(eventId: number) {
       await fetchAndStoreContact(client, l, ghlId);
     }
   } else if (type.startsWith("Opportunity")) {
+    if (await withSystem((tx) => ownsPipeline(tx, l.id))) return setStatus("ignored", "The pipeline is kept in Steady CRM");
     const ghlId = p.id ?? p.opportunityId;
     if (type === "OpportunityDelete") {
       await withSystem((tx) => tx`update opportunities set status = 'abandoned', raw = raw || '{"deletedInGhl": true}'::jsonb
@@ -342,6 +348,7 @@ export async function pushOpportunity(opportunityId: string) {
     from opportunities o left join pipeline_stages s on s.id = o.stage_id left join pipelines p on p.id = o.pipeline_id
     where o.id = ${opportunityId}`);
   if (!o || !o.ghl_id) return;
+  if (await withSystem((tx) => ownsPipeline(tx, o.location_id))) return void (await withSystem((tx) => tx`update opportunities set sync_state = 'local_only' where id = ${o.id}`));
   const client = await ghlFor(o.location_id);
   const body: Any = { pipelineId: o.pipeline_ghl_id, pipelineStageId: o.stage_ghl_id, status: o.status, monetaryValue: Number(o.monetary_value) };
   const hash = opportunityFieldsHash({ stageId: o.stage_ghl_id, status: o.status, value: Number(o.monetary_value), assignedTo: o.assigned_ghl_user_id });
@@ -487,7 +494,8 @@ export async function pushOptOut(contactId: string, optedOut: boolean) {
 /** Writes a Steady OS lead-owner change back to GoHighLevel. */
 export async function pushContactAssignment(contactId: string) {
   const [c] = await withSystem((tx) => tx<Any[]>`select location_id, ghl_id, assigned_ghl_user_id from contacts where id = ${contactId}`);
-  if (!c?.ghl_id) return;
+  // Someone who is only on Steady CRM's own team list means nothing to GoHighLevel.
+  if (!c?.ghl_id || c.assigned_ghl_user_id?.startsWith("own_")) return;
   const client = await ghlFor(c.location_id);
   await client.request("PUT", `/contacts/${encodeURIComponent(c.ghl_id)}`, { body: { assignedTo: c.assigned_ghl_user_id ?? null } });
 }

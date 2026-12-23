@@ -7,6 +7,7 @@ import { queueMessage } from "@/lib/backoffice/run";
 import { notifyTeam } from "@/lib/backoffice/flow";
 import { canMessage, fillTemplate, nextSendTime } from "@/lib/followup/compliance";
 import { loadReach } from "@/lib/followup/recommend";
+import { alertOwner } from "@/lib/own/alerts";
 import { findOrCreateContact, optIn, optOut } from "@/lib/own/contacts";
 import { loadChannels } from "@/lib/own/settings";
 
@@ -43,7 +44,10 @@ export async function receiveText(p: Record<string, string>) {
     const word = (p.Body ?? "").trim();
     if (p.OptOutType === "STOP" || STOP.test(word)) await optOut(tx, id, "stop_keyword", { text: word.slice(0, 40) });
     else if (p.OptOutType === "START" || START.test(word)) await optIn(tx, id, { text: word.slice(0, 40) });
-    else await notifyTeam(tx, loc.id, "conversations.reply", "message", "New text message", body.slice(0, 140), "/conversations");
+    else {
+      await notifyTeam(tx, loc.id, "conversations.reply", "message", "New text message", body.slice(0, 140), "/conversations");
+      await alertOwner(tx, loc.id, "text", `Text from ${from}: ${body.slice(0, 200)}`);
+    }
     return loc.id;
   });
   if (locationId) await enqueueRecompute(locationId);
@@ -97,6 +101,7 @@ export async function finishCall(p: Record<string, string>, answered: boolean, n
       return m.location_id;
     }
     await notifyTeam(tx, m.location_id, "conversations.reply", "message", "Missed call", "Call them back as soon as you can.", "/conversations");
+    await alertOwner(tx, m.location_id, "missed_call", `Missed call from ${normalizePhone(p.From ?? null) ?? "a customer"}. Call them back as soon as you can.`, now);
     const s = await loadChannels(tx, m.location_id);
     const loc = await locationForNumber(tx, p.To);
     if (!loc || !s.missedCallText || s.smsVia !== "twilio") return m.location_id;

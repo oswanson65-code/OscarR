@@ -27,6 +27,8 @@ const schema = z.object({
   TWILIO_API_BASE: z.string().url().default("https://api.twilio.com"),
   RESEND_API_KEY: z.string().optional(),
   RESEND_API_BASE: z.string().url().default("https://api.resend.com"),
+  META_APP_SECRET: z.string().optional(),
+  META_API_BASE: z.string().url().default("https://graph.facebook.com/v26.0"),
   AUTH_MODE: z.enum(["supabase", "dev"]).default("supabase"),
   ANTHROPIC_API_KEY: z.string().optional(),
   STEADY_AI_MODEL: z.string().default("claude-opus-5-6"),

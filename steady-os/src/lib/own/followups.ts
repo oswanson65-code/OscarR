@@ -109,7 +109,9 @@ async function findDue(tx: Tx, loc: Loc, s: ChannelSettings, on: Set<ScheduleId>
   if (on.has("new_lead")) {
     await byDays("new_lead", await tx<Any[]>`select c.id as key, c.id as contact_id, c.first_name, coalesce(c.ghl_created_at, c.created_at) as start from contacts c
       where c.location_id = ${loc.id} and c.lifecycle = 'lead' and coalesce(c.ghl_created_at, c.created_at) >= ${s.followups.new_lead.since} and coalesce(c.ghl_created_at, c.created_at) > ${now}::timestamptz - interval '17 days'
-        and not exists (select 1 from messages m where m.contact_id = c.id and m.direction = 'inbound')
+        -- The form that made them a lead is not a reply.
+        and not exists (select 1 from messages m where m.contact_id = c.id and m.direction = 'inbound'
+          and not (coalesce(m.provider, '') in ('website', 'meta') and m.sent_at < coalesce(c.ghl_created_at, c.created_at) + interval '10 minutes'))
         and not exists (select 1 from contact_attempts t where t.contact_id = c.id and t.outcome = 'reached')
         and not exists (select 1 from appointments a where a.contact_id = c.id and a.status <> 'invalid')
         and not exists (select 1 from estimates e where e.contact_id = c.id and e.status <> 'draft')

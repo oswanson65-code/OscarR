@@ -42,36 +42,37 @@ export async function upsertContact(tx: Tx, loc: Loc, c: ContactRow, attribution
       values (${id}, ${loc.id}, 'all', 'granted', 'ghl_dnd', ${tx.json({ dndSettings: c.dnd_settings })})`;
   }
 
-  if (attribution) {
-    const a = attribution;
-    await tx`
-      insert into lead_attribution (contact_id, location_id, first_source, first_medium, first_campaign, first_ad_set, first_ad,
-        first_landing_page, first_referrer, first_touch_at, last_source, last_medium, last_campaign, last_ad, last_landing_page,
-        last_touch_at, utm, click_ids)
-      values (${id}, ${loc.id}, ${a.first_source}, ${a.first_medium}, ${a.first_campaign}, ${a.first_ad_set}, ${a.first_ad},
-        ${a.first_landing_page}, ${a.first_referrer}, ${a.first_touch_at}, ${a.last_source}, ${a.last_medium}, ${a.last_campaign},
-        ${a.last_ad}, ${a.last_landing_page}, ${a.last_touch_at}, ${a.utm ? tx.json(a.utm) : null}, ${a.click_ids ? tx.json(a.click_ids) : null})
-      on conflict (contact_id) do update set
-        -- first touch is preserved once known; last touch always moves forward
-        first_source = coalesce(lead_attribution.first_source, excluded.first_source),
-        first_medium = coalesce(lead_attribution.first_medium, excluded.first_medium),
-        first_campaign = coalesce(lead_attribution.first_campaign, excluded.first_campaign),
-        first_ad_set = coalesce(lead_attribution.first_ad_set, excluded.first_ad_set),
-        first_ad = coalesce(lead_attribution.first_ad, excluded.first_ad),
-        first_landing_page = coalesce(lead_attribution.first_landing_page, excluded.first_landing_page),
-        first_referrer = coalesce(lead_attribution.first_referrer, excluded.first_referrer),
-        first_touch_at = coalesce(lead_attribution.first_touch_at, excluded.first_touch_at),
-        last_source = coalesce(excluded.last_source, lead_attribution.last_source),
-        last_medium = coalesce(excluded.last_medium, lead_attribution.last_medium),
-        last_campaign = coalesce(excluded.last_campaign, lead_attribution.last_campaign),
-        last_ad = coalesce(excluded.last_ad, lead_attribution.last_ad),
-        last_landing_page = coalesce(excluded.last_landing_page, lead_attribution.last_landing_page),
-        last_touch_at = greatest(excluded.last_touch_at, lead_attribution.last_touch_at),
-        utm = coalesce(lead_attribution.utm, excluded.utm),
-        click_ids = coalesce(lead_attribution.click_ids, '{}'::jsonb) || coalesce(excluded.click_ids, '{}'::jsonb),
-        updated_at = now()`;
-  }
+  if (attribution) await saveAttribution(tx, id, loc.id, attribution);
   return id;
+}
+
+export async function saveAttribution(tx: Tx, contactId: string, locationId: string, a: AttributionRow) {
+  await tx`
+    insert into lead_attribution (contact_id, location_id, first_source, first_medium, first_campaign, first_ad_set, first_ad,
+      first_landing_page, first_referrer, first_touch_at, last_source, last_medium, last_campaign, last_ad, last_landing_page,
+      last_touch_at, utm, click_ids)
+    values (${contactId}, ${locationId}, ${a.first_source}, ${a.first_medium}, ${a.first_campaign}, ${a.first_ad_set}, ${a.first_ad},
+      ${a.first_landing_page}, ${a.first_referrer}, ${a.first_touch_at}, ${a.last_source}, ${a.last_medium}, ${a.last_campaign},
+      ${a.last_ad}, ${a.last_landing_page}, ${a.last_touch_at}, ${a.utm ? tx.json(a.utm) : null}, ${a.click_ids ? tx.json(a.click_ids) : null})
+    on conflict (contact_id) do update set
+      -- first touch is preserved once known; last touch always moves forward
+      first_source = coalesce(lead_attribution.first_source, excluded.first_source),
+      first_medium = coalesce(lead_attribution.first_medium, excluded.first_medium),
+      first_campaign = coalesce(lead_attribution.first_campaign, excluded.first_campaign),
+      first_ad_set = coalesce(lead_attribution.first_ad_set, excluded.first_ad_set),
+      first_ad = coalesce(lead_attribution.first_ad, excluded.first_ad),
+      first_landing_page = coalesce(lead_attribution.first_landing_page, excluded.first_landing_page),
+      first_referrer = coalesce(lead_attribution.first_referrer, excluded.first_referrer),
+      first_touch_at = coalesce(lead_attribution.first_touch_at, excluded.first_touch_at),
+      last_source = coalesce(excluded.last_source, lead_attribution.last_source),
+      last_medium = coalesce(excluded.last_medium, lead_attribution.last_medium),
+      last_campaign = coalesce(excluded.last_campaign, lead_attribution.last_campaign),
+      last_ad = coalesce(excluded.last_ad, lead_attribution.last_ad),
+      last_landing_page = coalesce(excluded.last_landing_page, lead_attribution.last_landing_page),
+      last_touch_at = greatest(excluded.last_touch_at, lead_attribution.last_touch_at),
+      utm = coalesce(lead_attribution.utm, excluded.utm),
+      click_ids = coalesce(lead_attribution.click_ids, '{}'::jsonb) || coalesce(excluded.click_ids, '{}'::jsonb),
+      updated_at = now()`;
 }
 
 export async function contactIdFor(tx: Tx, locId: string, ghlContactId: string | null): Promise<string | null> {

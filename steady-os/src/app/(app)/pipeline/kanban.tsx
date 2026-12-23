@@ -11,19 +11,21 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { report } from "@/components/ui/toast";
 import { moveOpportunity, setNextAction } from "@/lib/server/mutations";
+import type { Person } from "@/lib/backoffice/queries";
+import { DealFields } from "./deals";
 import { cn } from "@/lib/ui/cn";
 
 export type Stage = { id: string; name: string; position: number; steady_stage: string | null };
 export type Opp = {
   id: string; name: string | null; stage_id: string | null; value: number; status: string; source: string | null; next_action: string | null;
   next_action_due: Date | null; stage_entered_at: Date | null; sync_state: string; contact_id: string | null; full_name: string | null;
-  phone: string | null; email: string | null; owner_name: string | null; last_message_at: Date | null; appt: string | null; score: number | null;
+  phone: string | null; email: string | null; owner_name: string | null; owner_id: string | null; last_message_at: Date | null; appt: string | null; score: number | null;
 };
 type Conv = { stage_id: string; entered: number; advanced: number; avg_days: number | null };
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-export function Kanban({ stages, opps, conversion, canEdit }: { stages: Stage[]; opps: Opp[]; conversion: Conv[]; canEdit: boolean }) {
+export function Kanban({ stages, opps, conversion, canEdit, own, people }: { stages: Stage[]; opps: Opp[]; conversion: Conv[]; canEdit: boolean; own: boolean; people: Person[] }) {
   const router = useRouter();
   const [items, setItems] = useState(opps);
   const [, start] = useTransition();
@@ -41,7 +43,7 @@ export function Kanban({ stages, opps, conversion, canEdit }: { stages: Stage[];
     const opp = items.find((o) => o.id === id);
     if (!to || !opp || opp.stage_id === to) return;
     const before = items;
-    setItems(items.map((o) => (o.id === id ? { ...o, stage_id: to, stage_entered_at: new Date(), sync_state: "pending_push" } : o)));
+    setItems(items.map((o) => (o.id === id ? { ...o, stage_id: to, stage_entered_at: new Date(), sync_state: own ? o.sync_state : "pending_push" } : o)));
     start(async () => {
       const r = await moveOpportunity(id, to);
       if (!r.ok) { setItems(before); report(r); } else router.refresh();
@@ -69,7 +71,7 @@ export function Kanban({ stages, opps, conversion, canEdit }: { stages: Stage[];
           )}
         </div>
       </DndContext>
-      {selected && <OppDialog opp={selected} stages={stages} canEdit={canEdit} onClose={() => setSelected(null)} />}
+      {selected && <OppDialog opp={selected} stages={stages} canEdit={canEdit} own={own} people={people} onClose={() => setSelected(null)} />}
     </>
   );
 }
@@ -131,7 +133,7 @@ function Card({ opp, canEdit, onOpen, now }: { opp: Opp; canEdit: boolean; onOpe
   );
 }
 
-function OppDialog({ opp, stages, canEdit, onClose }: { opp: Opp; stages: Stage[]; canEdit: boolean; onClose: () => void }) {
+function OppDialog({ opp, stages, canEdit, own, people, onClose }: { opp: Opp; stages: Stage[]; canEdit: boolean; own: boolean; people: Person[]; onClose: () => void }) {
   const router = useRouter();
   const [text, setText] = useState(opp.next_action ?? "");
   const [due, setDue] = useState(opp.next_action_due ? new Date(opp.next_action_due).toISOString().slice(0, 16) : "");
@@ -163,6 +165,7 @@ function OppDialog({ opp, stages, canEdit, onClose }: { opp: Opp; stages: Stage[
             </Select>
           </div>
         )}
+        {canEdit && own && <DealFields id={opp.id} value={Number(opp.value)} owner={opp.owner_id} people={people} onDone={onClose} />}
       </div>
     </Dialog>
   );

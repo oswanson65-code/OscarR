@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { withSystem, type Tx } from "@/lib/db";
 import { env } from "@/lib/env";
 import { enqueue } from "@/lib/jobs/queue";
+import { createDeal, lockDeals, ownsPipeline } from "@/lib/own/pipeline";
 import { loadSettings } from "@/lib/backoffice/settings";
 import { DEFAULT_CHECKLIST, leadOption, roundMoney, totals, type EstimateOption, type JobKind, type Line } from "@/lib/backoffice/types";
 
@@ -40,10 +41,12 @@ export async function notifyTeam(tx: Tx, locationId: string, permission: string,
 
 /**
  * Moves the customer's open deal forward in the pipeline, and in GoHighLevel, when a document says it moved.
- * Never moves a deal backwards and does nothing when there is no open deal or no matching stage.
+ * Never moves a deal backwards. With no open deal it makes one if the pipeline is kept here, and otherwise does nothing.
  */
 export async function advanceDeal(tx: Tx, locationId: string, contactId: string | null, to: "water_test_booked" | "estimate_sent" | "closed_won", value: number | null) {
   if (!contactId) return;
+  const own = await ownsPipeline(tx, locationId);
+  if (own) await lockDeals(tx, locationId);
   const [o] = await tx<Any[]>`
     select o.id, o.stage_id, o.status, o.ghl_id, s.position, l.is_demo, t.id as to_id, t.position as to_position
     from opportunities o join locations l on l.id = o.location_id
@@ -51,17 +54,23 @@ export async function advanceDeal(tx: Tx, locationId: string, contactId: string 
     left join lateral (select id, position from pipeline_stages x where x.pipeline_id = o.pipeline_id and x.steady_stage = ${to} order by position limit 1) t on true
     where o.contact_id = ${contactId} and o.location_id = ${locationId} and o.status = 'open'
     order by o.updated_at desc limit 1 for update of o`;
-  if (!o) return;
+  if (!o) {
+    // Someone who bought lately is still the same sale, not a new one.
+    const [recent] = await tx`select 1 from opportunities where contact_id = ${contactId} and location_id = ${locationId} and status = 'won' and won_at > now() - interval '60 days' limit 1`;
+    if (own && !recent) await createDeal(tx, locationId, { contactId, to, value });
+    return;
+  }
+  const push = o.ghl_id && !o.is_demo && !own;
   const won = to === "closed_won";
   const stage = o.to_id && (o.position === null || o.to_position > o.position) ? o.to_id : o.stage_id;
   await tx`update opportunities set stage_id = ${stage}, status = ${won ? "won" : "open"}, monetary_value = coalesce(${value}::numeric, monetary_value),
     stage_entered_at = case when ${stage}::uuid is distinct from stage_id then now() else stage_entered_at end,
-    won_at = case when ${won} then now() else won_at end, sync_state = ${o.ghl_id && !o.is_demo ? "pending_push" : "local_only"} where id = ${o.id}`;
+    won_at = case when ${won} then now() else won_at end, sync_state = ${push ? "pending_push" : "local_only"} where id = ${o.id}`;
   if (stage !== o.stage_id || won) {
     await tx`insert into opportunity_stage_history (opportunity_id, location_id, from_stage_id, to_stage_id, from_status, to_status, source)
       values (${o.id}, ${locationId}, ${o.stage_id}, ${stage}, ${o.status}, ${won ? "won" : "open"}, 'steady_os')`;
   }
-  if (o.ghl_id && !o.is_demo) await enqueue("ghl.push.opportunity", { opportunityId: o.id }, { locationId, tx });
+  if (push) await enqueue("ghl.push.opportunity", { opportunityId: o.id }, { locationId, tx });
 }
 
 /** Books the job for an approved estimate. Repeating it returns the job that already exists. */

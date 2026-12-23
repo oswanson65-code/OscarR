@@ -51,7 +51,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       order by ${sort === "score" ? tx`coalesce(ls.override_score, ls.score, -1) desc, created desc` : tx`created desc`} limit 300`;
     const sources = await tx<{ source: string }[]>`
       select distinct source from contacts where location_id = ${ctx.location.id} and source is not null order by source limit 50`;
-    const users = await tx<{ ghl_id: string; name: string | null }[]>`select ghl_id, name from ghl_users where location_id = ${ctx.location.id} order by name`;
+    const users = await tx<{ ghl_id: string; name: string | null }[]>`select ghl_id, name from ghl_users where location_id = ${ctx.location.id} and active order by name`;
     return { rows, sources: sources.map((s) => s.source), users };
   });
 

@@ -1,6 +1,7 @@
 import "server-only";
 import type { Tx } from "@/lib/db";
 import { env } from "@/lib/env";
+import type { AlertKind } from "@/lib/own/alert-kinds";
 import { SCHEDULE_IDS, type ScheduleId } from "@/lib/own/schedules";
 import { DEFAULT_HOURS, type Hours } from "@/lib/own/slots";
 import { followupConfig, type FollowupConfig } from "@/lib/own/schedules";
@@ -10,6 +11,7 @@ export type ChannelSettings = {
   emailFrom: string | null; emailReplyTo: string | null; mailingAddress: string;
   bookingOn: boolean; bookingSlug: string | null; bookingTitle: string; bookingIntro: string; bookingHost: string | null; bookingMinutes: number; bookingGapMinutes: number; bookingLeadHours: number; bookingDaysAhead: number; bookingHours: Hours; bookingDaysOff: string[];
   followupMode: "off" | "approve" | "auto"; followups: FollowupConfig;
+  pipelineVia: "gohighlevel" | "steady_os"; leadOn: boolean; leadKey: string | null; leadTitle: string; alertPhone: string | null; alerts: AlertKind[];
 };
 
 /** A location's channel settings. Until something is saved, everything stays with GoHighLevel and off. */
@@ -27,6 +29,8 @@ export async function loadChannels(tx: Tx, locationId: string): Promise<ChannelS
     bookingHours: hours && Object.keys(hours).length ? hours : DEFAULT_HOURS,
     bookingDaysOff: (s.days_off as string[]) ?? [],
     followupMode: (s.followup_mode as ChannelSettings["followupMode"]) ?? "off", followups: followupConfig(s.followups),
+    pipelineVia: (s.pipeline_via as ChannelSettings["pipelineVia"]) ?? "gohighlevel", leadOn: (s.lead_on as boolean) ?? false, leadKey: (s.lead_key as string) ?? null, leadTitle: (s.lead_title as string) ?? "Ask us about your water",
+    alertPhone: (s.alert_phone as string) ?? null, alerts: (s.alerts as AlertKind[]) ?? [],
   };
 }
 

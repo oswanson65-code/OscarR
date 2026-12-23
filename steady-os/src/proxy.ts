@@ -10,7 +10,9 @@ const PUBLIC = [/^\/login/, /^\/auth\//, /^\/api\/webhooks\//, /^\/api\/cron\//,
   // Estimate, invoice, visit and unsubscribe links customers open without an account. The long random token in the address is the key.
   /^\/(e|i|b|u)\/[\w-]{20,}$/,
   // The public booking page, only served when the location turned it on.
-  /^\/book\/[a-z0-9-]{3,60}$/];
+  /^\/book\/[a-z0-9-]{3,60}$/,
+  // The website question form and the script that adds it to a website, also only while switched on.
+  /^\/(ask|w)\/[\w-]{20,64}$/];
 
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
