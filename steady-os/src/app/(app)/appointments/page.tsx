@@ -4,6 +4,9 @@ import { withUser } from "@/lib/db";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui/basic";
 import { Button } from "@/components/ui/button";
 import { displayName, inTz } from "@/lib/server/format";
+import { team } from "@/lib/backoffice/queries";
+import { localDay } from "@/lib/own/slots";
+import { VisitDialog, VisitStatus, type Visit } from "./client";
 import { cn } from "@/lib/ui/cn";
 
 export const metadata = { title: "Appointments" };
@@ -20,11 +23,12 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
   const kind = ["water_test", "installation", "service", "other"].includes(sp.kind ?? "") ? sp.kind! : "";
   const tz = ctx.location.timezone;
 
-  const rows = await withUser(ctx.userId, (tx) => tx<{ id: string; starts_at: Date; ends_at: Date | null; status: string; kind: string; title: string | null; address: string | null; contact_id: string | null; full_name: string | null; phone: string | null; email: string | null; owner: string | null; calendar: string | null; day: string }[]>`
+  const canEdit = ctx.permissions.has("appointments.edit");
+  const [rows, people] = await withUser(ctx.userId, async (tx) => [await tx<{ id: string; source: string; owner_id: string | null; starts_at: Date; ends_at: Date | null; status: string; kind: string; title: string | null; address: string | null; contact_id: string | null; full_name: string | null; phone: string | null; email: string | null; owner: string | null; calendar: string | null; day: string }[]>`
     with bounds as (
       select (date_trunc('week', (now() at time zone ${tz})) + make_interval(weeks => ${week})) at time zone ${tz} as start
     )
-    select a.id, a.starts_at, a.ends_at, a.status, a.kind, a.title, a.address, a.contact_id, c.full_name, c.phone, c.email::text,
+    select a.id, a.source, a.assigned_ghl_user_id as owner_id, a.starts_at, a.ends_at, a.status, a.kind, a.title, a.address, a.contact_id, c.full_name, c.phone, c.email::text,
       u.name as owner, cal.name as calendar, to_char(a.starts_at at time zone ${tz}, 'YYYY-MM-DD') as day
     from appointments a cross join bounds b
     left join contacts c on c.id = a.contact_id
@@ -32,12 +36,17 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
     left join calendars cal on cal.id = a.calendar_id
     where a.location_id = ${ctx.location.id} and a.starts_at >= b.start and a.starts_at < b.start + interval '7 days'
       and (${kind} = '' or a.kind = ${kind})
-    order by a.starts_at`);
+    order by a.starts_at`, canEdit ? await team(tx, ctx.location.id) : []] as const);
 
   type Row = (typeof rows)[number];
   const days = new Map<string, Row[]>();
   for (const r of rows) days.set(r.day, [...(days.get(r.day) ?? []), r]);
-  const todayKey = inTz(new Date(), tz, { year: "numeric", month: "2-digit", day: "2-digit" }).replace(/(\d+)\/(\d+)\/(\d+)/, "$3-$1-$2");
+  const now = new Date();
+  const todayKey = localDay(now, tz);
+  const asVisit = (r: Row): Visit => ({
+    id: r.id, contact: r.contact_id ? { id: r.contact_id, name: displayName(r), detail: r.phone ?? "" } : null, kind: r.kind as Visit["kind"], day: r.day,
+    time: inTz(r.starts_at, tz, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), minutes: r.ends_at ? Math.round((r.ends_at.getTime() - r.starts_at.getTime()) / 60_000) : 60, address: r.address ?? "", person: r.owner_id ?? "",
+  });
   const q = (w: number, k = kind) => `/appointments?w=${w}${k ? `&kind=${k}` : ""}`;
   const counts = { total: rows.length, unconfirmed: rows.filter((r) => r.status === "booked").length, noshow: rows.filter((r) => r.status === "noshow").length };
 
@@ -50,6 +59,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
           <Button asChild variant="secondary" size="sm"><Link href={q(week - 1)}>← Previous</Link></Button>
           <Button asChild variant="secondary" size="sm"><Link href={q(0)}>This week</Link></Button>
           <Button asChild variant="secondary" size="sm"><Link href={q(week + 1)}>Next →</Link></Button>
+          {canEdit && <VisitDialog people={people} today={todayKey} />}
         </>}
       />
       <div className="mb-3 flex gap-1 text-[12.5px]">
@@ -58,7 +68,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
         ))}
       </div>
       {rows.length === 0 ? (
-        <EmptyState title="No appointments this week" body="Appointments are booked in GoHighLevel calendars and appear here after they sync. Name calendars with “water test”, “install” or “service” so they are grouped correctly, or set the type in Settings." />
+        <EmptyState title="No appointments this week" body="Book a visit here, let customers book their own from Settings, or book in GoHighLevel and it appears after the next sync." />
       ) : (
         <div className="space-y-4">
           {[...days.entries()].map(([day, list]) => (
@@ -78,7 +88,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
                       <div className="truncate text-muted">{[a.address, a.phone].filter(Boolean).join(" · ") || "No address on file"}</div>
                       <div className="text-[12px] text-muted">{a.owner ? `Assigned to ${a.owner}` : "Unassigned"}</div>
                     </div>
-                    <div className="sm:text-right"><Badge tone={TONE[a.status] ?? "neutral"}>{a.status === "booked" ? "Unconfirmed" : a.status === "noshow" ? "No-show" : a.status}</Badge></div>
+                    <div className="max-sm:col-start-2 sm:text-right">{canEdit && a.source === "steady_os" && <span className="mr-2 inline-flex flex-wrap"><VisitStatus id={a.id} status={a.status} past={a.starts_at < now} /><VisitDialog visit={asVisit(a)} people={people} today={todayKey} /></span>}<Badge tone={TONE[a.status] ?? "neutral"}>{a.status === "booked" ? "Unconfirmed" : a.status === "noshow" ? "No-show" : a.status}</Badge></div>
                   </li>
                 ))}
               </ul>

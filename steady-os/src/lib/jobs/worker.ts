@@ -1,6 +1,6 @@
 import "server-only";
 import { claim, complete, enqueue, fail, type JobRow } from "@/lib/jobs/queue";
-import { IMPORT_ORDER, importEntity, processWebhookEvent, pushContactAssignment, pushNewContact, pushOpportunity, sendMessage, type ImportEntity } from "@/lib/ghl/sync";
+import { IMPORT_ORDER, importEntity, processWebhookEvent, pushContactAssignment, pushNewContact, pushOpportunity, pushOptOut, sendMessage, type ImportEntity } from "@/lib/ghl/sync";
 import { recomputeActions } from "@/lib/actions/engine";
 import { recomputeLeadScores } from "@/lib/scoring/recompute";
 import { reclassifyContacts } from "@/lib/leads/reclassify";
@@ -8,6 +8,8 @@ import { runAutomations } from "@/lib/automations/run";
 import { GhlApiError, NotConnectedError } from "@/lib/ghl/client";
 import { withSystem } from "@/lib/db";
 import { runBackOffice } from "@/lib/backoffice/run";
+import { runFollowups } from "@/lib/own/followups";
+import { SendError } from "@/lib/messaging/send";
 import { syncWorkflows } from "@/lib/workflows/sync";
 import { enforceEnrollmentStops, runEnrollment, runRemoval } from "@/lib/workflows/enroll";
 
@@ -20,6 +22,7 @@ export const handlers: Record<string, Handler> = {
   "ghl.push.contact": (j) => pushNewContact(String(j.payload.contactId)),
   "ghl.send.message": (j) => sendMessage(String(j.payload.messageId)),
   "ghl.push.contact_assignment": (j) => pushContactAssignment(String(j.payload.contactId)),
+  "ghl.push.opt_out": (j) => pushOptOut(String(j.payload.contactId), j.payload.optedOut === true),
   "ghl.workflows.sync": (j) => syncWorkflows(j.location_id!),
   "ghl.workflow.enroll": (j) => runEnrollment(String(j.payload.enrollmentId)),
   "ghl.workflow.remove": (j) => runRemoval(String(j.payload.enrollmentId)),
@@ -30,7 +33,7 @@ export const handlers: Record<string, Handler> = {
     await reclassifyContacts(j.location_id!);
     await recomputeLeadScores(j.location_id!);
     // Plans, bills and reminders come first so new work is on the list. If they fail, the list is still rebuilt before the error is reported.
-    const backOffice = await runBackOffice(j.location_id!).then(() => null, (e: unknown) => e);
+    const backOffice = await runBackOffice(j.location_id!).then(() => runFollowups(j.location_id!)).then(() => null, (e: unknown) => e);
     await recomputeActions(j.location_id!);
     await runAutomations(j.location_id!);
     if (backOffice) throw backOffice;
@@ -54,7 +57,7 @@ export async function runWorker({ budgetMs = 50_000, batch = 10 } = {}) {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         // A missing connection or a 4xx other than rate limiting will not fix itself by retrying.
-        const retryable = !(e instanceof NotConnectedError) && !(e instanceof GhlApiError && !e.retryable);
+        const retryable = !(e instanceof NotConnectedError) && !((e instanceof GhlApiError || e instanceof SendError) && !e.retryable);
         const dead = await fail(job, msg, retryable);
         if (dead) {
           stats.dead++;
@@ -93,7 +96,7 @@ async function notifyFailure(job: JobRow, msg: string) {
     // Tell the people who manage integrations for this location.
     await tx`
       insert into notifications (profile_id, location_id, kind, title, body, link)
-      select distinct m.profile_id, ${job.location_id}::uuid, 'sync_failure', 'A GoHighLevel sync step failed',
+      select distinct m.profile_id, ${job.location_id}::uuid, 'sync_failure', ${job.type === "ghl.send.message" ? "A message did not send" : "A GoHighLevel sync step failed"},
              ${`${job.type}: ${msg.slice(0, 300)}`}, '/integrations'
       from memberships m join locations l on l.organization_id = m.organization_id
       join role_permissions rp on rp.role = m.role and rp.permission = 'integrations.manage'

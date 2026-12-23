@@ -23,7 +23,7 @@ export const FREQUENCY = {
 export type Check = { ok: true } | { ok: false; reason: string };
 
 export function canMessage(c: ContactReach, channel: Channel, now = new Date()): Check {
-  if (c.dnd) return { ok: false, reason: "The customer opted out of messages (Do Not Disturb in GoHighLevel)." };
+  if (c.dnd) return { ok: false, reason: "The customer opted out of messages (Do Not Disturb)." };
   const all = c.consent.all;
   const ch = c.consent[channel];
   if (all === "revoked" || ch === "revoked") return { ok: false, reason: `The customer revoked ${channel === "sms" ? "text" : "email"} consent.` };
@@ -81,5 +81,6 @@ export function nextSendTime(d: Date, tz: string, start: string, end: string): D
 
 /** Fills {first_name}, {name}, {company} and {appointment_time} placeholders in a message template. */
 export function fillTemplate(template: string, vars: Record<string, string | null | undefined>) {
-  return template.replace(/\{(\w+)\}/g, (_, k: string) => (vars[k] ?? "").toString()).replace(/\s+([,.!?])/g, "$1").replace(/ {2,}/g, " ").trim();
+  return template.replace(/\{(\w+)\}/g, (_, k: string) => (vars[k] ?? "").toString()).replace(/\s+([,.!?])/g, "$1").replace(/ {2,}/g, " ")
+    .replace(/(?<!\.)\.\.(?!\.)/g, ".").trim(); // a company name like "Water Co." can end a sentence
 }

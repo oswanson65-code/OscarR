@@ -276,7 +276,7 @@ const replySchema = z.object({
   subject: z.string().trim().max(200).optional(),
 });
 
-/** Sends a reply through GoHighLevel. Blocked when the contact has opted out (DND) or revoked consent for the channel. */
+/** Sends a reply typed by a person. Blocked when the contact has opted out (DND) or revoked consent for the channel. */
 export async function sendReply(input: z.input<typeof replySchema>): Promise<ActionResult> {
   try {
     const ctx = await requireAction("conversations.reply");
@@ -305,7 +305,7 @@ export async function sendReply(input: z.input<typeof replySchema>): Promise<Act
     if (!ctx.location.isDemo) await enqueue("ghl.send.message", { messageId: res.id }, { locationId: ctx.location.id, idempotencyKey: `send:${res.id}` });
     await enqueueRecompute(ctx.location.id);
     revalidatePath("/conversations");
-    return { ok: true, message: ctx.location.isDemo ? "Saved (demo location: not sent)" : "Sending through GoHighLevel" };
+    return { ok: true, message: ctx.location.isDemo ? "Saved (demo location: not sent)" : "Sending" };
   } catch (e) {
     return fail(e);
   }

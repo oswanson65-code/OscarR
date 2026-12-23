@@ -63,7 +63,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
   return (
     <div>
       <AutoRefresh seconds={30} />
-      <div className={cn(picked && "max-md:sr-only")}><PageHeader title="Conversations" description="Texts, emails and calls. Replies go out through GoHighLevel." /></div>
+      <div className={cn(picked && "max-md:sr-only")}><PageHeader title="Conversations" description="Texts, emails and calls." /></div>
       <Card className={cn("grid min-h-[420px]", picked ? "h-[calc(100dvh-190px)]" : "h-[calc(100dvh-280px)] md:h-[calc(100dvh-190px)]", " grid-cols-1 overflow-hidden md:grid-cols-[320px_1fr] xl:grid-cols-[320px_1fr_280px]")}>
         <aside className={cn("flex min-h-0 flex-col border-r", picked && data.active && "hidden md:flex")}>
           <nav className="flex gap-1 overflow-x-auto border-b p-2 text-[12.5px]" aria-label="Conversation filters">
@@ -119,7 +119,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
                       )}
                       <div className={cn("mt-1 text-[10.5px]", m.direction === "outbound" ? "opacity-75" : "text-muted")}>
                         {m.kind === "message" && `${m.channel.toUpperCase()} · `}{inTz(m.at, ctx.location.timezone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-                        {m.status && ["pending", "sending", "failed", "unconfirmed", "blocked_dnd", "demo_not_sent"].includes(m.status) && ` · ${m.status === "unconfirmed" ? "delivery not confirmed, check GoHighLevel before resending" : m.status.replace(/_/g, " ")}`}
+                        {m.status && ["pending", "sending", "failed", "unconfirmed", "blocked_dnd", "demo_not_sent"].includes(m.status) && ` · ${m.status === "unconfirmed" ? "delivery not confirmed, check before resending" : m.status.replace(/_/g, " ")}`}
                       </div>
                     </div>
                   </li>

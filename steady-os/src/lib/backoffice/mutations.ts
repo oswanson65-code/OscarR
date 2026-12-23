@@ -5,12 +5,11 @@
  * security applies); hand-offs that touch several modules run as the system after those checks.
  */
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { z } from "zod";
 import { AuthzError, requireAction, type AppContext } from "@/lib/auth/context";
 import { withSystem, withUser, type Tx } from "@/lib/db";
 import { enqueueRecompute } from "@/lib/jobs/queue";
-import { rateLimit } from "@/lib/rate-limit";
+import { audit, fail, refresh, visitor, type Result } from "@/lib/backoffice/action";
 import { loadReach } from "@/lib/followup/recommend";
 import { fillTemplate } from "@/lib/followup/compliance";
 import {
@@ -20,28 +19,11 @@ import { queueMessage } from "@/lib/backoffice/run";
 import { loadSettings } from "@/lib/backoffice/settings";
 import { CATEGORIES, JOB_KINDS, leadOption, lineSchema, MESSAGE_KINDS, nextOccurrence, optionSchema, PAYMENT_METHODS, totals, usd, type Line } from "@/lib/backoffice/types";
 
-export type Result = { ok: true; message?: string; href?: string } | { ok: false; error: string };
-
 const uuid = z.string().uuid();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date");
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time");
 const optionalUrl = z.string().trim().max(500).refine((v) => v === "" || (v.startsWith("https://") && URL.canParse(v)), "Links must start with https://");
 const keys = <T extends object>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
-
-function fail(e: unknown): Result {
-  if (e instanceof AuthzError || e instanceof FlowError) return { ok: false, error: e.message };
-  if (e instanceof z.ZodError) return { ok: false, error: [...new Set(e.issues.map((i) => i.message))].join(". ") };
-  console.error(e);
-  return { ok: false, error: "Something went wrong. Nothing was changed." };
-}
-
-const audit = (tx: Tx, ctx: AppContext, action: string, entity: string, id: string, after: unknown) =>
-  tx`select write_audit(${ctx.location.id}, ${action}, ${entity}, ${id}, null, ${tx.json(after as never)}, null)`;
-
-async function refresh(ctx: AppContext) {
-  await enqueueRecompute(ctx.location.id);
-  revalidatePath("/", "layout");
-}
 
 /** Contacts and team members must belong to the active location. */
 async function checkRefs(tx: Tx, ctx: AppContext, contactId: string | null, ...people: (string | null | undefined)[]) {
@@ -165,7 +147,7 @@ export async function sendDocument(input: z.input<typeof sendSchema>): Promise<R
       } else await tx`update invoices set status = 'sent', sent_at = coalesce(sent_at, now()) where id = ${d.id}`;
       await tx`insert into audit_log (organization_id, location_id, actor_id, action, entity, entity_id, after)
         values (${ctx.location.organizationId}, ${ctx.location.id}, ${ctx.userId}, ${v.kind + ".send"}, ${v.kind}, ${d.id}, ${tx.json({ via: v.via })})`;
-      return v.via === "link" ? "Link copied and marked as sent" : ctx.location.isDemo ? "Saved (demo location: not sent)" : "Sending through GoHighLevel";
+      return v.via === "link" ? "Link copied and marked as sent" : ctx.location.isDemo ? "Saved (demo location: not sent)" : "Sending";
     });
     await refresh(ctx);
     return { ok: true, message };
@@ -411,11 +393,6 @@ export async function saveBackOfficeSettings(input: z.input<typeof settingsSchem
 
 // ---------------------------------------------------------------- customer links (no sign-in; the token is the key)
 const token = z.string().regex(/^[\w-]{20,64}$/);
-async function visitor() {
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
-  if (!rateLimit(`public:${ip}`, 20, 60_000)) throw new FlowError("Too many tries. Wait a minute and try again.");
-  return ip;
-}
 export async function approveEstimate(input: { token: string; optionId: string; name: string }): Promise<Result> {
   try {
     const ip = await visitor();

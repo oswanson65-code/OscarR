@@ -16,7 +16,7 @@ export class FlowError extends Error {}
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const newToken = () => randomBytes(24).toString("base64url");
-export const publicUrl = (kind: "e" | "i", token: string) => `${env().APP_URL.replace(/\/$/, "")}/${kind}/${token}`;
+export const publicUrl = (kind: "e" | "i" | "b" | "u", token: string) => `${env().APP_URL.replace(/\/$/, "")}/${kind}/${token}`;
 export const nextNumber = async (tx: Tx, locationId: string, kind: "estimate" | "job" | "invoice") =>
   (await tx<{ n: number }[]>`select next_document_number(${locationId}, ${kind}) as n`)[0].n;
 
@@ -42,7 +42,7 @@ export async function notifyTeam(tx: Tx, locationId: string, permission: string,
  * Moves the customer's open deal forward in the pipeline, and in GoHighLevel, when a document says it moved.
  * Never moves a deal backwards and does nothing when there is no open deal or no matching stage.
  */
-export async function advanceDeal(tx: Tx, locationId: string, contactId: string | null, to: "estimate_sent" | "closed_won", value: number) {
+export async function advanceDeal(tx: Tx, locationId: string, contactId: string | null, to: "water_test_booked" | "estimate_sent" | "closed_won", value: number | null) {
   if (!contactId) return;
   const [o] = await tx<Any[]>`
     select o.id, o.stage_id, o.status, o.ghl_id, s.position, l.is_demo, t.id as to_id, t.position as to_position
@@ -54,7 +54,7 @@ export async function advanceDeal(tx: Tx, locationId: string, contactId: string 
   if (!o) return;
   const won = to === "closed_won";
   const stage = o.to_id && (o.position === null || o.to_position > o.position) ? o.to_id : o.stage_id;
-  await tx`update opportunities set stage_id = ${stage}, status = ${won ? "won" : "open"}, monetary_value = ${value},
+  await tx`update opportunities set stage_id = ${stage}, status = ${won ? "won" : "open"}, monetary_value = coalesce(${value}::numeric, monetary_value),
     stage_entered_at = case when ${stage}::uuid is distinct from stage_id then now() else stage_entered_at end,
     won_at = case when ${won} then now() else won_at end, sync_state = ${o.ghl_id && !o.is_demo ? "pending_push" : "local_only"} where id = ${o.id}`;
   if (stage !== o.stage_id || won) {

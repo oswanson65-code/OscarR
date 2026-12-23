@@ -39,7 +39,7 @@ export function ReplyBox({ conversationId, hasPhone, hasEmail, optedOut }: { con
       <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} maxLength={1600} placeholder="Write a reply…" aria-label="Reply"
         onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && body.trim()) send(); }} />
       <div className="flex items-center justify-between">
-        <span className="text-[11.5px] text-muted">Sent through GoHighLevel<span className="hidden md:inline"> · ⌘↵ to send</span></span>
+        <span className="text-[11.5px] text-muted"><span className="hidden md:inline">⌘↵ to send</span></span>
         <Button size="sm" disabled={pending || !body.trim()} onClick={send}>{pending ? "Sending…" : "Send"}</Button>
       </div>
     </div>

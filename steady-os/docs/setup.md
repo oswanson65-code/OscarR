@@ -138,6 +138,16 @@ How it works:
 - Steady OS takes contacts it added back out of a workflow when they opt out or revoke consent, and out of sales
   sequences when the deal is won or lost (checked after every sync and nightly).
 
+### Booking, texting, calling and email without GoHighLevel
+
+Everything here is per location, under **Settings > Booking and messages**, and off until someone turns it on.
+
+- **Online booking** needs no account. It serves `/book/<address>`. Every appointment and scheduled job blocks its time.
+- **Follow-up schedules** (new lead, water test, estimate) only include people who come in after the schedule is turned on. While one is on, the older automatic message or automation about the same thing stays quiet. Turn off the matching GoHighLevel workflow too.
+- **Texts and calls**: set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`, redeploy, then enter the number in Settings. Saving it points the number's texts and calls at this app. The number needs an approved A2P 10DLC campaign before US carriers deliver its texts.
+- **Email**: verify the sending domain at Resend, set `RESEND_API_KEY`, redeploy, then enter the sender and mailing address.
+- **Timing**: schedules run when the app is used, when a webhook arrives, and from the cron. The free Vercel plan only runs crons daily. For reminders on time, use Vercel Pro and set the worker cron in `vercel.json` to every minute.
+
 ## 6. Background work and plans
 
 Queued work (webhooks, pushes to GoHighLevel, replies, imports) runs right after the request that created it and

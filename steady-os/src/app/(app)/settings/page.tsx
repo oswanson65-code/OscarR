@@ -9,6 +9,10 @@ import { ago } from "@/lib/server/format";
 import { cn } from "@/lib/ui/cn";
 import { sanitizeWeights, SCORE_FACTORS } from "@/lib/scoring/lead-score";
 import { loadSettings } from "@/lib/backoffice/settings";
+import { team } from "@/lib/backoffice/queries";
+import { env } from "@/lib/env";
+import { loadChannels, resendReady, twilioReady } from "@/lib/own/settings";
+import { ChannelsForm } from "./channels-form";
 import { OfficeForm } from "./office-form";
 import { ScoringWeightsForm } from "./scoring-form";
 import { BrandForm, CalendarKindSelect, InviteForm, LocationForm, MainPipelineSelect, MembershipControls, RevokeInvite, StageSelect, TargetInput } from "./client";
@@ -18,6 +22,7 @@ export const metadata = { title: "Settings" };
 const TABS = [
   ["general", "Brand and location"],
   ["office", "Back office"],
+  ["channels", "Booking and messages"],
   ["stages", "Pipeline stages"],
   ["calendars", "Calendars"],
   ["targets", "Targets"],
@@ -41,6 +46,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         return { kind: "general" as const, l };
       }
       case "office": return { kind: "office" as const, s: await loadSettings(tx, loc) };
+      case "channels": return { kind: "channels" as const, s: await loadChannels(tx, loc), people: await team(tx, loc) };
       case "stages": {
         const stages = await tx<{ id: string; pipeline: string; name: string; steady_stage: string | null; opps: number }[]>`
           select s.id, p.name as pipeline, s.name, s.steady_stage::text, (select count(*)::int from opportunities o where o.stage_id = s.id) as opps
@@ -129,6 +135,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       )}
 
       {data.kind === "office" && <OfficeForm s={data.s} />}
+
+      {data.kind === "channels" && (
+        <ChannelsForm s={data.s} people={data.people} appUrl={env().APP_URL.replace(/\/$/, "")} ready={{ twilio: twilioReady(), resend: resendReady() }}
+          suggestedSlug={ctx.organization.brand.displayName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) ?? ""} />
+      )}
 
       {data.kind === "stages" && (
         data.stages.length === 0 ? <EmptyState title="No pipelines synced yet" body="Connect GoHighLevel under Integrations. Pipelines and stages appear here after the first sync." /> : (
