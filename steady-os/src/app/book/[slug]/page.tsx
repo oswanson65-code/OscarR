@@ -10,10 +10,10 @@ export default async function BookPage({ params }: { params: Promise<{ slug: str
   const p = await bookingPage(slug);
   if (!p) notFound();
   return (
-    <PublicShell brand={p.brand}>
+    <PublicShell brand={p.brand} name={p.company} home={p.home}>
       <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.03em]">{p.title}</h1>
       <p className="mt-1 text-[15px] text-muted">{p.intro} Plan on about {p.minutes} minutes.</p>
-      <BookingForm slug={slug} days={p.days} timezone={p.timezone} />
+      <BookingForm slug={slug} days={p.days} timezone={p.timezone} question={p.question} consent={p.consent} />
     </PublicShell>
   );
 }

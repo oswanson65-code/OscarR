@@ -1,11 +1,12 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
 import { randomBytes } from "node:crypto";
 import { withSystem, type Tx } from "@/lib/db";
 import { env } from "@/lib/env";
 import { enqueue } from "@/lib/jobs/queue";
 import { createDeal, lockDeals, ownsPipeline } from "@/lib/own/pipeline";
 import { loadSettings } from "@/lib/backoffice/settings";
-import { DEFAULT_CHECKLIST, leadOption, roundMoney, totals, type EstimateOption, type JobKind, type Line } from "@/lib/backoffice/types";
+import { leadOption, newChecklist, roundMoney, totals, type EstimateOption, type Line } from "@/lib/backoffice/types";
 
 /**
  * The hand-offs that make the back office run itself: approved estimate -> job (and deposit invoice) -> finished
@@ -85,13 +86,11 @@ export async function createJobFromEstimate(tx: Tx, estimateId: string, actor: s
   const [job] = await tx<{ id: string }[]>`
     insert into work_orders (location_id, number, contact_id, estimate_id, kind, title, salesperson_ghl_user_id, address, checklist, lines, discount, tax_rate, total, created_by)
     values (${e.location_id}, ${await nextNumber(tx, e.location_id, "job")}, ${e.contact_id}, ${e.id}, 'installation', ${e.title}, ${e.salesperson_ghl_user_id},
-      ${e.address || null}, ${tx.json(newChecklist("installation"))}, ${tx.json(opt.lines)}, ${opt.discount}, ${e.tax}, ${totals(opt.lines, opt.discount, e.tax).total}, ${actor})
+      ${e.address || null}, ${tx.json(newChecklist("installation", (await loadCompany(tx, e.location_id)).template))}, ${tx.json(opt.lines)}, ${opt.discount}, ${e.tax}, ${totals(opt.lines, opt.discount, e.tax).total}, ${actor})
     returning id`;
   await audit(tx, e.location_id, actor, "job.create", "work_order", job.id, { estimateId });
   return job.id;
 }
-
-export const newChecklist = (kind: JobKind) => DEFAULT_CHECKLIST[kind].map((label) => ({ label, done: false }));
 
 export type NewInvoice = {
   locationId: string; contactId: string | null; kind: "job" | "deposit" | "plan" | "other"; title: string; lines: Line[]; discount?: number; taxRate?: number; credit?: number;
@@ -163,7 +162,7 @@ export async function recordPayment(tx: Tx, p: { invoiceId: string; amount: numb
 export async function openPublicEstimate(token: string) {
   return withSystem(async (tx) => {
     const [e] = await tx<Any[]>`select e.id, e.number, e.title, e.message, e.terms, e.options, e.tax_rate::float as tax_rate, e.deposit_percent, e.status, e.expires_on::text, e.decided_at, e.accepted_option_id,
-        e.signed_name, e.location_id, c.full_name, l.timezone, o.brand, (e.expires_on < (now() at time zone l.timezone)::date) as past
+        e.signed_name, e.location_id, c.full_name, l.timezone, o.brand, o.is_home as home, coalesce(nullif(o.brand->>'displayName', ''), o.name) as company, (e.expires_on < (now() at time zone l.timezone)::date) as past
       from estimates e join locations l on l.id = e.location_id join organizations o on o.id = l.organization_id left join contacts c on c.id = e.contact_id
       where e.public_token = ${token} and e.status <> 'draft'`;
     if (!e) return null;
@@ -176,7 +175,7 @@ export async function openPublicEstimate(token: string) {
 export async function openPublicInvoice(token: string) {
   return withSystem(async (tx) => {
     const [i] = await tx<Any[]>`select i.id, i.number, i.title, i.lines, i.discount::float as discount, i.tax::float as tax, i.credit::float as credit, i.total::float as total, i.amount_paid::float as amount_paid,
-        i.status, i.due_on::text, i.paid_at, i.location_id, c.full_name, l.timezone, o.brand
+        i.status, i.due_on::text, i.paid_at, i.location_id, c.full_name, l.timezone, o.brand, o.is_home as home, coalesce(nullif(o.brand->>'displayName', ''), o.name) as company
       from invoices i join locations l on l.id = i.location_id join organizations o on o.id = l.organization_id left join contacts c on c.id = i.contact_id
       where i.public_token = ${token} and i.status not in ('draft', 'void')`;
     if (!i) return null;
@@ -213,7 +212,7 @@ export async function acceptEstimate(token: string, optionId: string, name: stri
       // The customer goes straight to it, so it counts as sent.
       [{ token: depositToken }] = await tx<{ token: string }[]>`update invoices set status = 'sent', sent_at = now() where id = ${id} returning public_token as token`;
     }
-    const jobId = s.autoJob ? await createJobFromEstimate(tx, e.id, null) : null;
+    const jobId = s.autoJob && (await loadCompany(tx, e.location_id)).features.jobs ? await createJobFromEstimate(tx, e.id, null) : null;
     await notifyTeam(tx, e.location_id, "billing.view", "estimate_accepted", `${name} approved estimate #${e.number}`,
       jobId ? "The job is waiting for a time on the schedule." : "Create the job when you are ready.", jobId ? `/jobs/${jobId}` : `/estimates/${e.id}`);
     return { locationId: e.location_id as string, depositToken };

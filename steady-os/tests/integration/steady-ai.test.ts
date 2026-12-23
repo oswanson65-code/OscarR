@@ -9,16 +9,17 @@ import { decideApproval } from "@/lib/ai/approvals";
 import { recomputeLeadScores } from "@/lib/scoring/recompute";
 import { ensureAutomations, runAutomations } from "@/lib/automations/run";
 import { withSystem } from "@/lib/db";
-import { admin, makeLocation, makeUser } from "../support/db";
+import { admin, makeLocation, makeUser, STEADY } from "../support/db";
 
 let A: { orgId: string; locationId: string }, B: { orgId: string; locationId: string };
 let rep: string, tech: string, manager: string, repB: string, contactId: string;
 
 function ctxFor(userId: string, role: Role, loc: { orgId: string; locationId: string }): AppContext {
-  const location = { id: loc.locationId, name: "Test", isDemo: false, timezone: "America/New_York", organizationId: loc.orgId };
+  const location = { id: loc.locationId, name: "Test", isDemo: false, timezone: "America/New_York", organizationId: loc.orgId, company: "Test Org" };
   return {
     userId, email: `${userId}@test.local`, fullName: "Tester",
     organization: { id: loc.orgId, name: "Test Org", brand: { displayName: "Steady", primaryColor: "#000", accentColor: "#000", logoUrl: null } },
+    company: { ...STEADY, id: loc.orgId }, platformAdmin: false,
     locations: [location], location, roles: [role], permissions: new Set(ROLE_PERMISSIONS[role]),
   };
 }

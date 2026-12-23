@@ -1,17 +1,19 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
+import { type Company } from "@/lib/company/profile";
 import { withSystem, type Tx } from "@/lib/db";
 import { enqueue } from "@/lib/jobs/queue";
 import { createSystemApproval } from "@/lib/ai/approvals";
 import { ensureConversation } from "@/lib/ghl/store";
 import { fillTemplate, nextSendTime, pickChannel, type Channel, type ContactReach } from "@/lib/followup/compliance";
 import { loadReach } from "@/lib/followup/recommend";
-import { insertInvoice, localToday, newChecklist, nextNumber, notifyTeam, publicUrl } from "@/lib/backoffice/flow";
+import { insertInvoice, localToday, nextNumber, notifyTeam, publicUrl } from "@/lib/backoffice/flow";
 import { activeSchedules, loadChannels } from "@/lib/own/settings";
 import { loadSettings, type BackOfficeSettings } from "@/lib/backoffice/settings";
-import { MESSAGE_KINDS, nextOccurrence, usd, type MessageKind } from "@/lib/backoffice/types";
+import { MESSAGE_KINDS, newChecklist, nextOccurrence, usd, type MessageKind } from "@/lib/backoffice/types";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-type Loc = { id: string; organization_id: string; timezone: string; is_demo: boolean; qs: string; qe: string; company: string };
+type Loc = { id: string; organization_id: string; timezone: string; is_demo: boolean; qs: string; qe: string; company: string; about: Company };
 type Due = { kind: MessageKind; key: string; contactId: string; vars: Record<string, string>; reason: string };
 
 /** How far ahead a plan's next visit is put on the schedule. */
@@ -26,13 +28,17 @@ export async function runBackOffice(locationId: string, now = new Date()) {
   return withSystem(async (tx) => {
     // One run per location at a time, so two refreshes can never both create the same thing.
     await tx`select pg_advisory_xact_lock(hashtextextended(${"back_office:" + locationId}, 0))`;
-    const [loc] = await tx<Loc[]>`select l.id, l.organization_id, l.timezone, l.is_demo, l.quiet_hours_start::text as qs, l.quiet_hours_end::text as qe,
+    const [row] = await tx<Omit<Loc, "about">[]>`select l.id, l.organization_id, l.timezone, l.is_demo, l.quiet_hours_start::text as qs, l.quiet_hours_end::text as qe,
       coalesce(o.brand->>'displayName', o.name) as company from locations l join organizations o on o.id = l.organization_id where l.id = ${locationId}`;
-    if (!loc) return { invoices: 0, visits: 0, messages: 0 };
+    if (!row) return { invoices: 0, visits: 0, messages: 0 };
+    const loc: Loc = { ...row, about: await loadCompany(tx, locationId) }, { billing, jobs } = loc.about.features;
     const s = await loadSettings(tx, locationId);
     const today = await localToday(tx, locationId, now);
     await tx`update estimates set status = 'expired' where location_id = ${locationId} and status in ('sent', 'viewed') and expires_on < ${today}`;
-    const plans = await runPlans(tx, loc, s, today, now);
+    const plans = billing ? await runPlans(tx, loc, s, today, now) : { invoices: 0, visits: 0 };
+    // Nothing goes out about a part of the CRM this company doesn't use.
+    if (!billing) s.messages.estimate_follow_up.on = s.messages.invoice_reminder.on = false;
+    if (!jobs) s.messages.visit_reminder.on = s.messages.review_request.on = false;
     if (activeSchedules(await loadChannels(tx, locationId)).has("quote")) s.messages.estimate_follow_up.on = false; // the longer schedule covers it
     const messages = s.messageMode === "off" ? 0 : await runMessages(tx, loc, s, today, now);
     return { ...plans, messages };
@@ -70,7 +76,7 @@ async function runPlans(tx: Tx, loc: Loc, s: BackOfficeSettings, today: string, 
         values (${loc.id}, ${await nextNumber(tx, loc.id, "job")}, ${p.contact_id}, ${p.id}, 'service', ${p.visit_title}, ${p.visit_time ? "scheduled" : "unscheduled"}, ${p.next_visit_on},
           case when ${p.visit_time}::time is not null then (${p.next_visit_on}::date + ${p.visit_time}::time) at time zone ${loc.timezone} end,
           case when ${p.visit_time}::time is not null then (${p.next_visit_on}::date + ${p.visit_time}::time + interval '1 hour') at time zone ${loc.timezone} end,
-          ${p.assigned_ghl_user_id}, ${p.address || null}, ${tx.json(newChecklist("service"))})
+          ${p.assigned_ghl_user_id}, ${p.address || null}, ${tx.json(newChecklist("service", loc.about.template))})
         on conflict do nothing`;
       visits++;
       p.next_visit_on = nextOccurrence(p.start_on, p.visit_every_months, p.next_visit_on);

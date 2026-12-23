@@ -65,7 +65,7 @@ beforeEach(async () => {
 afterAll(async () => { server.close(); await admin.end(); });
 
 describe("online booking", () => {
-  const person = { firstName: "Sam", lastName: "Lee", email: "sam@example.com", address: "1 Main St", city: "Charlotte", postalCode: "28202", concerns: "Smells like eggs", smsConsent: true, consentText: "Text me", ip: null };
+  const person = { firstName: "Sam", lastName: "Lee", email: "sam@example.com", address: "1 Main St", city: "Charlotte", postalCode: "28202", concerns: "Smells like eggs", smsConsent: true, ip: null };
   const all = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, ["08:00", "17:00"]]));
   it("is closed until it is switched on", async () => {
     await settings({ booking_slug: "own-test" });

@@ -28,7 +28,7 @@ export default async function LoginPage() {
         </div>
         <div className="rounded-[22px] border bg-surface p-6 shadow-pop sm:p-7">
           <h1 className="text-[22px] font-semibold tracking-[-0.03em]">Welcome back</h1>
-          <p className="mb-5 mt-1 text-[13.5px] text-muted">Sign in to Steady Water Co. Accounts are created by invitation from an owner.</p>
+          <p className="mb-5 mt-1 text-[13.5px] text-muted">Sign in to your account. Accounts are created by invitation from an owner.</p>
           {dev ? (
             <div>
               <p className="mb-3 rounded-xl bg-warning/10 px-3 py-2 text-[12px] text-warning">
@@ -51,7 +51,6 @@ export default async function LoginPage() {
             <LoginForms />
           )}
         </div>
-        <p className="mt-6 text-center text-[12px] text-muted">Steady Water Co. · Charlotte, NC</p>
       </div>
     </div>
   );

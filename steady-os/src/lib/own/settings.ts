@@ -1,4 +1,6 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
+import { words, type Company } from "@/lib/company/profile";
 import type { Tx } from "@/lib/db";
 import { env } from "@/lib/env";
 import type { AlertKind } from "@/lib/own/alert-kinds";
@@ -14,22 +16,27 @@ export type ChannelSettings = {
   pipelineVia: "gohighlevel" | "steady_os"; leadOn: boolean; leadKey: string | null; leadTitle: string; alertPhone: string | null; alerts: AlertKind[];
 };
 
+/** What the public pages say until someone changes it. */
+export const standardWords = (c: Company) => ({ bookingTitle: `Book your ${words(c).freeVisit}`, bookingIntro: c.profile.bookingIntro, leadTitle: `Ask us about ${words(c).topic}` });
+
 /** A location's channel settings. Until something is saved, everything stays with GoHighLevel and off. */
 export async function loadChannels(tx: Tx, locationId: string): Promise<ChannelSettings> {
   const [r] = await tx<Record<string, never>[]>`select *, booking_days_off::text[] as days_off from channel_settings where location_id = ${locationId}`;
   const s = (r ?? {}) as Record<string, unknown>;
+  const c = await loadCompany(tx, locationId);
+  const std = standardWords(c);
   const hours = s.booking_hours as Hours | undefined;
   return {
     smsVia: (s.sms_via as ChannelSettings["smsVia"]) ?? "gohighlevel", emailVia: (s.email_via as ChannelSettings["emailVia"]) ?? "gohighlevel",
     phoneNumber: (s.phone_number as string) ?? null, forwardTo: (s.forward_to as string) ?? null, missedCallText: (s.missed_call_text as string) ?? "",
     emailFrom: (s.email_from as string) ?? null, emailReplyTo: (s.email_reply_to as string) ?? null, mailingAddress: (s.mailing_address as string) ?? "",
-    bookingOn: (s.booking_on as boolean) ?? false, bookingSlug: (s.booking_slug as string) ?? null, bookingTitle: (s.booking_title as string) ?? "Book your free water test",
-    bookingIntro: (s.booking_intro as string) ?? "We come to your home, test your water and show you the results.", bookingHost: (s.booking_host as string) ?? null, bookingMinutes: (s.booking_minutes as number) ?? 60, bookingGapMinutes: (s.booking_gap_minutes as number) ?? 30,
+    bookingOn: (s.booking_on as boolean) ?? false, bookingSlug: (s.booking_slug as string) ?? null, bookingTitle: (s.booking_title as string) ?? std.bookingTitle,
+    bookingIntro: (s.booking_intro as string) ?? std.bookingIntro, bookingHost: (s.booking_host as string) ?? null, bookingMinutes: (s.booking_minutes as number) ?? 60, bookingGapMinutes: (s.booking_gap_minutes as number) ?? 30,
     bookingLeadHours: (s.booking_lead_hours as number) ?? 4, bookingDaysAhead: (s.booking_days_ahead as number) ?? 21,
     bookingHours: hours && Object.keys(hours).length ? hours : DEFAULT_HOURS,
     bookingDaysOff: (s.days_off as string[]) ?? [],
-    followupMode: (s.followup_mode as ChannelSettings["followupMode"]) ?? "off", followups: followupConfig(s.followups),
-    pipelineVia: (s.pipeline_via as ChannelSettings["pipelineVia"]) ?? "gohighlevel", leadOn: (s.lead_on as boolean) ?? false, leadKey: (s.lead_key as string) ?? null, leadTitle: (s.lead_title as string) ?? "Ask us about your water",
+    followupMode: (s.followup_mode as ChannelSettings["followupMode"]) ?? "off", followups: followupConfig(s.followups, c),
+    pipelineVia: (s.pipeline_via as ChannelSettings["pipelineVia"]) ?? "gohighlevel", leadOn: (s.lead_on as boolean) ?? false, leadKey: (s.lead_key as string) ?? null, leadTitle: (s.lead_title as string) ?? std.leadTitle,
     alertPhone: (s.alert_phone as string) ?? null, alerts: (s.alerts as AlertKind[]) ?? [],
   };
 }

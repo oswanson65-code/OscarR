@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { requirePage } from "@/lib/auth/context";
+import { requireFeature, requirePage } from "@/lib/auth/context";
 import { withUser } from "@/lib/db";
 import { Badge, Card, CardBody, CardHeader, CardTitle, PageHeader, Table, Td, Th } from "@/components/ui/basic";
 import { ago } from "@/lib/server/format";
-import { PLAYBOOKS, isPlaybookId, workflowUrl, type Playbook } from "@/lib/workflows/playbooks";
-import { TEMPLATE_BY_ID } from "@/lib/automations/templates";
+import { PLAYBOOKS as ALL, isPlaybookId, workflowUrl, type Playbook } from "@/lib/workflows/playbooks";
+import { automationTemplate } from "@/lib/automations/templates";
+import { say, sayAll } from "@/lib/company/profile";
 import { PlaybookSelect, RefreshWorkflowsButton } from "./client";
 
 export const metadata = { title: "Workflows" };
@@ -25,6 +26,7 @@ const STAGES: Playbook["stage"][] = ["Speed to lead", "Appointments", "Sales", "
 
 export default async function WorkflowsPage() {
   const ctx = await requirePage("automations.manage");
+  requireFeature(ctx, "gohighlevel");
   const data = await withUser(ctx.userId, async (tx) => {
     const [loc] = await tx<{ ghl_location_id: string | null; synced: Date | null; error: string | null }[]>`
       select ghl_location_id, ghl_workflows_synced_at as synced, ghl_workflows_error as error from locations where id = ${ctx.location.id}`;
@@ -48,6 +50,7 @@ export default async function WorkflowsPage() {
   const unmapped = workflows.filter((w) => !isPlaybookId(w.playbook));
   const published = workflows.filter((w) => w.status === "published").length;
   const drafts = workflows.length - published;
+  const PLAYBOOKS = sayAll(ALL, ctx.company);
   const covered = PLAYBOOKS.filter((p) => (byPlaybook.get(p.id) ?? []).some((w) => w.status === "published")).length;
   const inWorkflows = workflows.reduce((s, w) => s + w.active, 0);
   const autoBy = new Map(data.autos.map((a) => [a.template, a]));
@@ -57,21 +60,21 @@ export default async function WorkflowsPage() {
     <div>
       <PageHeader
         title="Workflows"
-        description="Your GoHighLevel workflows, organised by the follow-up journey each one handles. GoHighLevel sends the messages; Steady OS shows what is covered, adds contacts to workflows after consent and duplicate checks, and takes them out when they opt out or the deal closes."
-        actions={<><Link href="/automation" className="text-[13px] text-primary hover:underline">Steady OS automations</Link>{!ctx.location.isDemo && <RefreshWorkflowsButton />}</>}
+        description={say("Your GoHighLevel workflows, organised by the follow-up journey each one handles. GoHighLevel sends the messages; Steady OS shows what is covered, adds contacts to workflows after consent and duplicate checks, and takes them out when they opt out or the deal closes.", ctx.company)}
+        actions={<><Link href="/automation" className="text-[13px] text-primary hover:underline">{ctx.company.product} automations</Link>{!ctx.location.isDemo && <RefreshWorkflowsButton />}</>}
       />
 
       {ctx.location.isDemo && <Banner tone="info">This is the demo location. Switch to your real location to see your GoHighLevel workflows.</Banner>}
       {loc.error && (
         <Banner tone="danger">
-          <strong>Steady OS cannot read your workflows yet.</strong> {loc.error}
+          <strong>{ctx.company.product} cannot read your workflows yet.</strong> {loc.error}
         </Banner>
       )}
       {!loc.synced && !loc.error && !ctx.location.isDemo && <Banner tone="info">Workflows have not been read from GoHighLevel yet. Click Refresh from GoHighLevel.</Banner>}
       {workflows.length > 0 && drafts > 0 && (
         <Banner tone="warning">
           <strong>{drafts} of {workflows.length} workflows are drafts in GoHighLevel, so they are not running.</strong> Publish each one in GoHighLevel when its wording and triggers are ready, then refresh here.
-          Until then, Steady OS keeps its own follow-up rules available for those journeys and will not add contacts to draft workflows.
+          Until then, {ctx.company.product} keeps its own follow-up rules available for those journeys and will not add contacts to draft workflows.
         </Banner>
       )}
 
@@ -79,7 +82,7 @@ export default async function WorkflowsPage() {
         <Stat label="Workflows" value={workflows.length} note={loc.synced ? `Read ${ago(loc.synced)}` : "Not read yet"} />
         <Stat label="Published (running)" value={published} note={`${drafts} drafts`} />
         <Stat label="Journeys covered" value={`${covered} of ${PLAYBOOKS.length}`} note="by a published workflow" />
-        <Stat label="Contacts Steady OS added" value={inWorkflows} note="in a workflow now" />
+        <Stat label={say("Contacts Steady OS added", ctx.company)} value={inWorkflows} note="in a workflow now" />
       </div>
 
       <div className="space-y-6">
@@ -98,10 +101,10 @@ export default async function WorkflowsPage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2"><h3 className="font-medium">{p.name}</h3><Badge tone={cover.tone}>{cover.label}</Badge></div>
                         <p className="mt-1 text-[13px]">{p.goal}</p>
-                        <p className="text-[12.5px] text-muted">Starts in GoHighLevel when: {p.ghlTrigger}{p.stopOnClose ? " Steady OS takes contacts out when the deal is won or lost." : ""}</p>
+                        <p className="text-[12.5px] text-muted">Starts in GoHighLevel when: {p.ghlTrigger}{p.stopOnClose ? say(" Steady OS takes contacts out when the deal is won or lost.", ctx.company) : ""}</p>
                         {p.overlaps && (
                           <p className="text-[12.5px] text-muted">
-                            Steady OS rule &ldquo;{TEMPLATE_BY_ID[p.overlaps].name}&rdquo;:{" "}
+                            {ctx.company.product} rule &ldquo;{automationTemplate(p.overlaps, ctx.company)!.name}&rdquo;:{" "}
                             {!auto ? "not set up yet" : auto.action === "ghl_workflow" ? (auto.enabled ? `on (${auto.mode}), adds contacts to a workflow` : "off, set to add contacts to a workflow")
                               : auto.handled_in_ghl ? "off, handled in GoHighLevel (no duplicate messages)" : auto.enabled ? `on (${auto.mode})${live ? ". Turn it off or switch it to the workflow to avoid duplicates" : ""}` : "off"}
                           </p>
@@ -111,7 +114,7 @@ export default async function WorkflowsPage() {
                     </div>
                     {ws.length > 0 && (
                       <ul className="mt-3 divide-y rounded-md border text-[13px]">
-                        {ws.map((w) => <WorkflowRow key={w.id} w={w} ghlLoc={loc.ghl_location_id} options={options} />)}
+                        {ws.map((w) => <WorkflowRow key={w.id} w={w} ghlLoc={loc.ghl_location_id} options={options} product={ctx.company.product} />)}
                       </ul>
                     )}
                   </Card>
@@ -125,14 +128,14 @@ export default async function WorkflowsPage() {
           <Card>
             <CardHeader><CardTitle>Not mapped to a journey</CardTitle><span className="text-[12px] text-muted">{unmapped.length}</span></CardHeader>
             <ul className="divide-y text-[13px]">
-              {unmapped.map((w) => <WorkflowRow key={w.id} w={w} ghlLoc={loc.ghl_location_id} options={options} />)}
+              {unmapped.map((w) => <WorkflowRow key={w.id} w={w} ghlLoc={loc.ghl_location_id} options={options} product={ctx.company.product} />)}
             </ul>
           </Card>
         )}
 
         <Card>
           <CardHeader><CardTitle>Recent enrollments (30 days)</CardTitle></CardHeader>
-          {data.enrollments.length === 0 ? <CardBody className="text-[13px] text-muted">Nobody has been added to a workflow from Steady OS yet. Add contacts from their customer page, ask Steady AI, or set an automation to add contacts to a workflow.</CardBody> : (
+          {data.enrollments.length === 0 ? <CardBody className="text-[13px] text-muted">Nobody has been added to a workflow from {ctx.company.product} yet. Add contacts from their customer page, ask {ctx.company.ai}, or set an automation to add contacts to a workflow.</CardBody> : (
             <Table>
               <thead><tr><Th>Customer</Th><Th>Workflow</Th><Th>Status</Th><Th>Requested by</Th><Th>When</Th></tr></thead>
               <tbody>
@@ -142,7 +145,7 @@ export default async function WorkflowsPage() {
                     <Td>{e.workflow}</Td>
                     <Td><Badge tone={STATUS[e.status]?.tone ?? "neutral"}>{STATUS[e.status]?.label ?? e.status}</Badge>
                       {(e.error || e.remove_reason) && <div className="text-[12px] text-muted">{e.error ?? e.remove_reason}</div>}</Td>
-                    <Td>{SOURCE[e.source] ?? e.source}</Td>
+                    <Td>{say(SOURCE[e.source] ?? e.source, ctx.company)}</Td>
                     <Td className="text-muted">{ago(e.created_at)}</Td>
                   </tr>
                 ))}
@@ -155,14 +158,14 @@ export default async function WorkflowsPage() {
   );
 }
 
-function WorkflowRow({ w, ghlLoc, options }: { w: W; ghlLoc: string | null; options: { id: string; name: string }[] }) {
+function WorkflowRow({ w, ghlLoc, options, product }: { product: string; w: W; ghlLoc: string | null; options: { id: string; name: string }[] }) {
   const url = workflowUrl(ghlLoc, w.ghl_id);
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
       <div className="min-w-0">
         {url ? <a href={url} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">{w.name}</a> : <span className="font-medium">{w.name}</span>}{" "}
         <Badge tone={w.status === "published" ? "success" : "warning"}>{w.status === "published" ? "Published" : w.status === "draft" ? "Draft" : w.status}</Badge>
-        {w.active > 0 && <span className="ml-2 text-[12px] text-muted">{w.active} added from Steady OS</span>}
+        {w.active > 0 && <span className="ml-2 text-[12px] text-muted">{w.active} added from {product}</span>}
       </div>
       <PlaybookSelect workflowId={w.id} value={w.playbook} options={options} />
     </li>

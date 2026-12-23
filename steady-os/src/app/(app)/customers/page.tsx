@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { Badge, Card, EmptyState, Input, PageHeader, Table, Td, Th } from "@/components/ui/basic";
 import { ago, displayName, money } from "@/lib/server/format";
@@ -21,7 +22,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     order by c.updated_at desc limit 300`);
   return (
     <div>
-      <PageHeader title="Customers" description="Everyone in GoHighLevel for this location, with their full history in Steady CRM." />
+      <PageHeader title="Customers" description={ctx.company.features.gohighlevel ? say("Everyone in GoHighLevel for this location, with their full history in Steady CRM.", ctx.company) : "Everyone at this location, with their full history."} />
       <form className="mb-3 flex flex-wrap gap-2">
         <Input name="q" defaultValue={q} placeholder="Search name, phone, email or city" className="w-72" aria-label="Search customers" />
         <select name="stage" defaultValue={stage} className="h-9 rounded-md border bg-surface px-2 text-sm" aria-label="Lifecycle">
@@ -29,7 +30,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
         </select>
         <button className="h-9 rounded-md border px-3 text-sm hover:bg-surface-muted">Apply</button>
       </form>
-      {rows.length === 0 ? <EmptyState title="No contacts found" body="Contacts sync from GoHighLevel once it is connected." /> : (
+      {rows.length === 0 ? <EmptyState title="No contacts found" body={ctx.company.features.gohighlevel ? "Contacts sync from GoHighLevel once it is connected." : "Everyone you add as a lead shows up here."} /> : (
         <Card>
           <Table>
             <thead><tr><Th>Name</Th><Th>Contact</Th><Th>City</Th><Th>Status</Th><Th className="text-right">Won value (booked)</Th><Th>Updated</Th></tr></thead>

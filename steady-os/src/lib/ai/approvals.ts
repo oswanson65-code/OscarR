@@ -133,7 +133,7 @@ type Executor<K extends ApprovalKind> = (
 ) => Promise<ExecResult>;
 
 const sendMessage: Executor<"send_message"> = async (tx, ctx, p, meta) => {
-  const [c] = await tx<{ id: string; location_id: string }[]>`select id, location_id from contacts where id = ${p.contactId}`;
+  const [c] = await tx<{ id: string; location_id: string }[]>`select id, location_id from contacts where id = ${p.contactId} and location_id = ${ctx.location.id}`;
   if (!c) throw new ApprovalError("Contact not found.");
   const reach = (await loadReach(tx, [c.id])).get(c.id)!;
   const check = canMessage(reach, p.channel);
@@ -190,7 +190,7 @@ const moveOpportunity: Executor<"move_opportunity"> = async (tx, ctx, p, meta) =
 };
 
 const addNote: Executor<"add_note"> = async (tx, ctx, p, meta) => {
-  const [c] = await tx<{ location_id: string }[]>`select location_id from contacts where id = ${p.contactId}`;
+  const [c] = await tx<{ location_id: string }[]>`select location_id from contacts where id = ${p.contactId} and location_id = ${ctx.location.id}`;
   if (!c) throw new ApprovalError("Contact not found.");
   const [n] = await tx<{ id: string }[]>`insert into internal_notes (location_id, contact_id, body, author_id) values (${c.location_id}, ${p.contactId}, ${p.body}, ${ctx.userId}) returning id`;
   await tx`select write_audit(${c.location_id}, 'note.create', 'note', ${n.id}, null, ${tx.json({ approvalId: meta.approvalId })}, null)`;
@@ -199,7 +199,7 @@ const addNote: Executor<"add_note"> = async (tx, ctx, p, meta) => {
 
 const createTask: Executor<"create_task"> = async (tx, ctx, p, meta) => {
   if (p.contactId) {
-    const [c] = await tx`select 1 from contacts where id = ${p.contactId}`;
+    const [c] = await tx`select 1 from contacts where id = ${p.contactId} and location_id = ${ctx.location.id}`;
     if (!c) throw new ApprovalError("Contact not found.");
   }
   // Tasks are written by the system (users only update them); the checks above ran as the approving user.

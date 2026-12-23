@@ -3,6 +3,7 @@
  * message for a person to approve; none sends on its own. Turn one off and mark it "handled in GoHighLevel"
  * when a GoHighLevel workflow already does the same job, so customers never get duplicate messages.
  */
+import { endWith, say, withArticle, words, type Company } from "@/lib/company/profile";
 import type { FollowUpKind as FollowUpKindId } from "@/lib/followup/kinds";
 
 export type AutomationConfig = {
@@ -24,57 +25,61 @@ export type AutomationTemplate = {
   defaults: AutomationConfig;
 };
 
-const base = { action: "message" as const, workflowId: null, channel: "auto" as const, subject: "Following up from Steady Water Co.", delayMinutes: 0, maxPerRun: 20 };
+/** The automations with their standard messages, in one company's name and words. */
+export function automationTemplates(c: Company): AutomationTemplate[] {
+  const w = words(c);
+  const base = { action: "message" as const, workflowId: null, channel: "auto" as const, subject: `Following up from ${c.name}`, delayMinutes: 0, maxPerRun: 20 };
+  const list: AutomationTemplate[] = [
+    {
+      id: "speed_to_lead",
+      name: "New lead acknowledgment",
+      trigger: "A new lead has not been called, texted or emailed after the wait time.",
+      action: "Propose a short, friendly text offering the free in-home water test.",
+      defaults: { ...base, delayMinutes: 10, template: `Hi {first_name}, this is ${endWith(c.name)} Thanks for reaching out! We offer ${withArticle(w.offer)}. What day works best for a quick visit? Reply STOP to opt out.` },
+    },
+    {
+      id: "appointment_confirmation",
+      name: "Water test confirmation",
+      trigger: "A water test in the next 48 hours is still unconfirmed.",
+      action: "Propose a confirmation text with the appointment time.",
+      defaults: { ...base, template: `Hi {first_name}, this is ${c.name} confirming your ${w.freeVisit} on {appointment_time}. Reply YES to confirm, or tell us a time that works better.` },
+    },
+    {
+      id: "no_show",
+      name: "No-show recovery",
+      trigger: "A customer missed their appointment in the last 10 days and has not rebooked.",
+      action: "Propose a warm, no-pressure reschedule message.",
+      defaults: { ...base, template: `Hi {first_name}, sorry we missed you for your ${w.visit}. No problem at all! Would you like to pick a new time? Just reply with a day that works.` },
+    },
+    {
+      id: "no_reply",
+      name: "Second touch after no reply",
+      trigger: "We reached out 2 to 14 days ago and the lead has not replied or booked.",
+      action: "Propose one short follow-up. Frequency limits stop it after three unanswered messages a week.",
+      defaults: { ...base, template: `Hi {first_name}, just following up from ${endWith(c.name)} Happy to answer any questions about ${w.topic} or book your ${w.freeShort} whenever it suits you.` },
+    },
+    {
+      id: "estimate",
+      name: "Estimate check-in",
+      trigger: "An estimate has waited more than 3 days with no conversation.",
+      action: "Propose a check-in offering to answer questions.",
+      defaults: { ...base, template: `Hi {first_name}, checking in on the ${w.work}recommendation we put together for your home. Any questions I can answer? ${c.name}` },
+    },
+    {
+      id: "reactivation",
+      name: "Old lead reactivation",
+      trigger: "A lead that never bought has been quiet for 60 to 180 days (at most once a month).",
+      action: "Propose a friendly check-in.",
+      defaults: { ...base, maxPerRun: 10, template: `Hi {first_name}, it's ${endWith(c.name)} We're still offering ${w.offers} in your area if you'd like one. Just reply and we'll find a time. Reply STOP to opt out.` },
+    },
+  ];
+  return list.map((t) => ({ ...t, name: say(t.name, c), trigger: say(t.trigger, c), action: say(t.action, c) }));
+}
 
-export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
-  {
-    id: "speed_to_lead",
-    name: "New lead acknowledgment",
-    trigger: "A new lead has not been called, texted or emailed after the wait time.",
-    action: "Propose a short, friendly text offering the free in-home water test.",
-    defaults: { ...base, delayMinutes: 10, template: "Hi {first_name}, this is Steady Water Co. Thanks for reaching out! We offer a free in-home water test. What day works best for a quick visit? Reply STOP to opt out." },
-  },
-  {
-    id: "appointment_confirmation",
-    name: "Water test confirmation",
-    trigger: "A water test in the next 48 hours is still unconfirmed.",
-    action: "Propose a confirmation text with the appointment time.",
-    defaults: { ...base, template: "Hi {first_name}, this is Steady Water Co. confirming your free water test on {appointment_time}. Reply YES to confirm, or tell us a time that works better." },
-  },
-  {
-    id: "no_show",
-    name: "No-show recovery",
-    trigger: "A customer missed their appointment in the last 10 days and has not rebooked.",
-    action: "Propose a warm, no-pressure reschedule message.",
-    defaults: { ...base, template: "Hi {first_name}, sorry we missed you for your water test. No problem at all! Would you like to pick a new time? Just reply with a day that works." },
-  },
-  {
-    id: "no_reply",
-    name: "Second touch after no reply",
-    trigger: "We reached out 2 to 14 days ago and the lead has not replied or booked.",
-    action: "Propose one short follow-up. Frequency limits stop it after three unanswered messages a week.",
-    defaults: { ...base, template: "Hi {first_name}, just following up from Steady Water Co. Happy to answer any questions about your water or book your free test whenever it suits you." },
-  },
-  {
-    id: "estimate",
-    name: "Estimate check-in",
-    trigger: "An estimate has waited more than 3 days with no conversation.",
-    action: "Propose a check-in offering to answer questions.",
-    defaults: { ...base, template: "Hi {first_name}, checking in on the water treatment recommendation we put together for your home. Any questions I can answer? Steady Water Co." },
-  },
-  {
-    id: "reactivation",
-    name: "Old lead reactivation",
-    trigger: "A lead that never bought has been quiet for 60 to 180 days (at most once a month).",
-    action: "Propose a friendly check-in.",
-    defaults: { ...base, maxPerRun: 10, template: "Hi {first_name}, it's Steady Water Co. We're still offering free in-home water tests in your area if you'd like one. Just reply and we'll find a time. Reply STOP to opt out." },
-  },
-];
+export const automationTemplate = (id: FollowUpKindId, c: Company): AutomationTemplate | undefined => automationTemplates(c).find((t) => t.id === id);
 
-export const TEMPLATE_BY_ID = Object.fromEntries(AUTOMATION_TEMPLATES.map((t) => [t.id, t])) as Record<FollowUpKindId, AutomationTemplate>;
-
-export function mergeConfig(id: FollowUpKindId, raw: unknown): AutomationConfig {
-  const d = TEMPLATE_BY_ID[id].defaults;
+export function mergeConfig(id: FollowUpKindId, raw: unknown, c: Company): AutomationConfig {
+  const d = automationTemplate(id, c)!.defaults;
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<AutomationConfig>;
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   return {

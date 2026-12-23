@@ -1,6 +1,8 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
+import { say } from "@/lib/company/profile";
 import { withSystem } from "@/lib/db";
-import { sanitizeWeights, scoreLead, type ScoreSignals } from "@/lib/scoring/lead-score";
+import { sanitizeWeights, scoreLead, serviceWords, type ScoreSignals } from "@/lib/scoring/lead-score";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -15,6 +17,9 @@ export async function recomputeLeadScores(locationId: string, now = new Date()) 
     if (!loc) return { scored: 0 };
     const [cfg] = await tx<{ weights: unknown }[]>`select weights from lead_scoring_config where location_id = ${locationId}`;
     const weights = sanitizeWeights(cfg?.weights);
+    const company = await loadCompany(tx, locationId);
+    // Without its own list, a company that is not in water treatment gets no points for water words.
+    const service = serviceWords(company.profile.serviceWords) ?? (company.template === "water_treatment" ? undefined : /(?!)/);
 
     const rows = await tx<Any[]>`
       select c.id, c.postal_code, c.customer_concerns, c.lifecycle, c.dnd,
@@ -61,7 +66,7 @@ export async function recomputeLeadScores(locationId: string, now = new Date()) 
         daysSinceLastInbound: lastInbound ? (now.getTime() - lastInbound.getTime()) / 86400_000 : null,
         optedOut: r.dnd || r.all_revoked,
       };
-      const { score, factors } = scoreLead(signals, weights);
+      const { score, factors } = scoreLead(signals, weights, service, (l) => say(l, company));
       await tx`
         insert into lead_scores (contact_id, location_id, score, factors, computed_at)
         values (${r.id}, ${locationId}, ${score}, ${tx.json(factors as never)}, ${now})

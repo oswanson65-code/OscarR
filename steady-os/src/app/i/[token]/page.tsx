@@ -14,7 +14,7 @@ export default async function PublicInvoice({ params }: { params: Promise<{ toke
   const balance = roundMoney(i.total - i.amount_paid);
   const due = new Date(`${i.due_on}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
   return (
-    <PublicShell brand={i.brand}>
+    <PublicShell brand={i.brand} name={i.company} home={i.home}>
       <div className="flex items-start justify-between gap-4">
         <div><h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em]">{i.title}</h1><p className="mt-1 text-[14px] text-muted">Invoice #{i.number}{i.full_name && ` for ${i.full_name}`}</p></div>
         {i.status === "paid" && <Badge tone="success">Paid</Badge>}

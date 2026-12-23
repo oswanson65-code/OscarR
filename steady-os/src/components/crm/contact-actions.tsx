@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { MessageSquareText, Phone, PhoneCall, PhoneMissed, UserX, UserCheck, Voicemail } from "lucide-react";
@@ -57,10 +58,11 @@ export function CallOutcomes({ contactId, className }: { contactId: string; clas
 }
 
 export function LeadStatusButton({ contactId, isLead, className }: { contactId: string; isLead: boolean; className?: string }) {
+  const { company } = useCompany();
   const { pending, run } = useRun();
   return (
     <Button size="sm" variant="ghost" className={className} disabled={pending} onClick={() => run(() => setLeadStatus(contactId, !isLead))}
-      title={isLead ? "Set aside: stops counting as a lead. Nothing changes in GoHighLevel." : undefined}>
+      title={isLead ? `Set aside: stops counting as a lead.${company.features.gohighlevel ? " Nothing changes in GoHighLevel." : ""}` : undefined}>
       {isLead ? <><UserX aria-hidden /> Not a lead</> : <><UserCheck aria-hidden /> This is a lead</>}
     </Button>
   );

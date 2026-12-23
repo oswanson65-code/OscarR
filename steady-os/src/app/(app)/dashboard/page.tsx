@@ -77,7 +77,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <RangePicker current={d.preset} presets={PRESETS} />
       </div>
 
-      {!d.connected && !ctx.location.isDemo && (
+      {!d.connected && !ctx.location.isDemo && ctx.company.features.gohighlevel && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-surface px-4 py-3 text-[13.5px] shadow-card">
           <span className="grid size-8 place-items-center rounded-lg bg-primary-soft text-primary"><Plug className="size-4" /></span>
           <span className="min-w-0 flex-1">GoHighLevel isn&apos;t connected for this location yet, so these numbers have no data behind them.</span>

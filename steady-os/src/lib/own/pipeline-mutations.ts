@@ -39,7 +39,7 @@ export async function setPipelineVia(to: "gohighlevel" | "steady_os"): Promise<R
       await log(tx, ctx, "settings.pipeline_via", "location", loc, { via });
     });
     await refresh(ctx);
-    return { ok: true, message: via === "steady_os" ? "The pipeline is now kept in Steady CRM" : "The pipeline follows GoHighLevel again" };
+    return { ok: true, message: via === "steady_os" ? `The pipeline is now kept in ${ctx.company.product}` : "The pipeline follows GoHighLevel again" };
   } catch (e) { return fail(e); }
 }
 

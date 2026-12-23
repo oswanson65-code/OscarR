@@ -5,16 +5,21 @@ import { redirect } from "next/navigation";
 import { withUser } from "@/lib/db";
 import { getSessionUserId } from "@/lib/auth/session";
 import { permissionsFor, type Permission, type Role } from "@/lib/auth/permissions";
+import { FEATURE_IDS, FEATURES, toCompany, type Company, type CompanyRow, type FeatureId } from "@/lib/company/profile";
 
 export const LOCATION_COOKIE = "steady_location";
 
-export type LocationSummary = { id: string; name: string; isDemo: boolean; timezone: string; organizationId: string };
+export type LocationSummary = { id: string; name: string; isDemo: boolean; timezone: string; organizationId: string; company: string };
 
 export type AppContext = {
   userId: string;
   email: string;
   fullName: string | null;
   organization: { id: string; name: string; brand: Brand };
+  /** The active company: its words and features. */
+  company: Company;
+  /** May add companies and choose their features. */
+  platformAdmin: boolean;
   locations: LocationSummary[];
   location: LocationSummary;
   roles: Role[];
@@ -40,8 +45,9 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
       select email, full_name, default_location_id from profiles where id = ${userId}`;
     if (!profile) return null;
 
-    const locations = await tx<{ id: string; name: string; is_demo: boolean; timezone: string; organization_id: string }[]>`
-      select id, name, is_demo, timezone, organization_id from locations order by is_demo, name`;
+    const locations = await tx<{ id: string; name: string; is_demo: boolean; timezone: string; organization_id: string; company: string }[]>`
+      select l.id, l.name, l.is_demo, l.timezone, l.organization_id, coalesce(nullif(o.brand->>'displayName', ''), o.name) as company
+      from locations l join organizations o on o.id = l.organization_id order by o.is_home desc, company, l.is_demo, l.name`;
     if (locations.length === 0) return null;
 
     const pick =
@@ -55,22 +61,28 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
         and (m.location_id is null or m.location_id = ${pick.id})`;
     const roles = roleRows.map((r) => r.role);
 
-    const [org] = await tx<{ id: string; name: string; brand: Brand }[]>`
-      select id, name, brand from organizations where id = ${pick.organization_id}`;
+    const [org] = await tx<(CompanyRow & { brand: Brand; admin: boolean })[]>`
+      select id, name, brand, template, is_home, profile, features, is_platform_admin() as admin from organizations where id = ${pick.organization_id}`;
+
+    // A feature that is off takes its permissions with it, so its menus, pages and actions are all closed.
+    const company = toCompany(org), permissions = permissionsFor(roles);
+    for (const f of FEATURE_IDS) if (!company.features[f]) for (const p of FEATURES[f].permissions) permissions.delete(p);
 
     const toSummary = (l: (typeof locations)[number]): LocationSummary => ({
-      id: l.id, name: l.name, isDemo: l.is_demo, timezone: l.timezone, organizationId: l.organization_id,
+      id: l.id, name: l.name, isDemo: l.is_demo, timezone: l.timezone, organizationId: l.organization_id, company: l.company,
     });
 
     return {
       userId,
       email: profile.email,
       fullName: profile.full_name,
-      organization: org,
+      organization: { id: org.id, name: org.name, brand: org.brand },
+      company,
+      platformAdmin: org.admin,
       locations: locations.map(toSummary),
       location: toSummary(pick),
       roles,
-      permissions: permissionsFor(roles),
+      permissions,
     };
   });
 });
@@ -80,6 +92,19 @@ export async function requirePage(permission?: Permission): Promise<AppContext> 
   const ctx = await getAppContext();
   if (!ctx) redirect("/login");
   if (permission && !ctx.permissions.has(permission)) redirect("/forbidden");
+  return ctx;
+}
+
+/** For pages of a feature that has no permission of its own. */
+export function requireFeature(ctx: AppContext, feature: FeatureId) {
+  if (!ctx.company.features[feature]) redirect("/forbidden");
+}
+
+/** For the pages that manage the companies on the platform. */
+export async function requirePlatformAdmin(): Promise<AppContext> {
+  const ctx = await getAppContext();
+  if (!ctx) throw new AuthzError("Your session has ended. Sign in again.");
+  if (!ctx.platformAdmin) throw new AuthzError("Only the person who runs the platform can do that.");
   return ctx;
 }
 

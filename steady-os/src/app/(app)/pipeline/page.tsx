@@ -1,4 +1,5 @@
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { Card, CardBody, EmptyState, PageHeader, Select } from "@/components/ui/basic";
 import { money } from "@/lib/server/format";
@@ -68,7 +69,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
     return (
       <div>
         <PageHeader title="Pipeline" />
-        <EmptyState title="No pipeline yet" body="Connect GoHighLevel on the Integrations page to copy its pipeline, or keep the pipeline in Steady CRM under Settings, Pipeline."
+        <EmptyState title="No pipeline yet" body={say("Connect GoHighLevel on the Integrations page to copy its pipeline, or keep the pipeline in Steady CRM under Settings, Pipeline.", ctx.company)}
           action={ctx.permissions.has("integrations.manage") ? <Link className="text-sm text-primary hover:underline" href="/integrations">Open Integrations</Link> : undefined} />
       </div>
     );
@@ -81,7 +82,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
     <div>
       <PageHeader
         title="Pipeline"
-        description={data.own ? "Kept in Steady CRM. New leads show up here by themselves." : "Synced with GoHighLevel. Moving a card updates the opportunity there."}
+        description={data.own ? say("Kept in Steady CRM. New leads show up here by themselves.", ctx.company) : "Synced with GoHighLevel. Moving a card updates the opportunity there."}
         actions={<div className="flex flex-wrap items-center gap-3">{data.pipelines.length > 1 && (
           <form>
             <Select name="p" defaultValue={data.pipeline.id} aria-label="Pipeline">{data.pipelines.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>

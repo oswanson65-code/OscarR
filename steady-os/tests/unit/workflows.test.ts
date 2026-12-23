@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PLAYBOOKS, PLAYBOOK_BY_ID, suggestPlaybook, workflowUrl } from "@/lib/workflows/playbooks";
 import { canEnroll, stopReason, type EnrollFacts } from "@/lib/workflows/rules";
 import { mergeConfig } from "@/lib/automations/templates";
+import { STEADY } from "../support/db";
 
 describe("workflow to playbook suggestions", () => {
   // Real workflow names from the Steady Water Co. GoHighLevel account (December 2026).
@@ -39,7 +40,7 @@ describe("workflow to playbook suggestions", () => {
   it("leaves unrecognised names unmapped", () => expect(suggestPlaybook("Untitled workflow")).toBeNull());
   it("every playbook has a unique id and every overlap points at a real follow-up rule", () => {
     expect(new Set(PLAYBOOKS.map((p) => p.id)).size).toBe(PLAYBOOKS.length);
-    for (const p of PLAYBOOKS) if (p.overlaps) expect(() => mergeConfig(p.overlaps!, {})).not.toThrow();
+    for (const p of PLAYBOOKS) if (p.overlaps) expect(() => mergeConfig(p.overlaps!, {}, STEADY)).not.toThrow();
   });
   it("links to the workflow builder", () => {
     expect(workflowUrl("loc1", "wf1")).toBe("https://app.gohighlevel.com/v2/location/loc1/automation/workflow/wf1");
@@ -101,9 +102,9 @@ describe("enrollment guardrails", () => {
 
 describe("automation config", () => {
   it("defaults to messages and only accepts a valid workflow id", () => {
-    expect(mergeConfig("estimate", {})).toMatchObject({ action: "message", workflowId: null });
-    expect(mergeConfig("estimate", { action: "ghl_workflow", workflowId: "not-a-uuid" })).toMatchObject({ action: "ghl_workflow", workflowId: null });
+    expect(mergeConfig("estimate", {}, STEADY)).toMatchObject({ action: "message", workflowId: null });
+    expect(mergeConfig("estimate", { action: "ghl_workflow", workflowId: "not-a-uuid" }, STEADY)).toMatchObject({ action: "ghl_workflow", workflowId: null });
     const id = "6b243124-e6a7-4b9f-8355-d74b00000000";
-    expect(mergeConfig("estimate", { action: "ghl_workflow", workflowId: id }).workflowId).toBe(id);
+    expect(mergeConfig("estimate", { action: "ghl_workflow", workflowId: id }, STEADY).workflowId).toBe(id);
   });
 });

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withSystem, withUser } from "@/lib/db";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { STEADY_STAGES } from "@/lib/ghl/mappers";
@@ -12,6 +13,8 @@ import { loadSettings } from "@/lib/backoffice/settings";
 import { team } from "@/lib/backoffice/queries";
 import { env } from "@/lib/env";
 import { loadChannels, resendReady, twilioReady } from "@/lib/own/settings";
+import { loadFields } from "@/lib/company/load";
+import { CompanyForm } from "./company-form";
 import { ChannelsForm } from "./channels-form";
 import { LeadsForm } from "./leads-form";
 import { PipelineEditor, PipelineHome } from "./pipeline-form";
@@ -27,6 +30,7 @@ export const metadata = { title: "Settings" };
 
 const TABS = [
   ["general", "Brand and location"],
+  ["company", "Company words and fields"],
   ["office", "Back office"],
   ["channels", "Booking and messages"],
   ["leads", "Website and Facebook"],
@@ -43,6 +47,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const tab = TABS.some(([t]) => t === sp.tab) ? sp.tab! : "general";
   const canUsers = ctx.permissions.has("users.manage");
   const loc = ctx.location.id;
+  const meanings = STEADY_STAGES.map(([v, l]) => ({ v, l: say(l, ctx.company) }));
 
   const data = await withUser(ctx.userId, async (tx) => {
     switch (tab) {
@@ -52,6 +57,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             service_zip_codes as zips, ghl_location_id, is_demo from locations where id = ${loc}`;
         return { kind: "general" as const, l };
       }
+      case "company": return { kind: "company" as const, fields: await loadFields(tx, ctx.organization.id) };
       case "office": return { kind: "office" as const, s: await loadSettings(tx, loc) };
       case "channels": return { kind: "channels" as const, s: await loadChannels(tx, loc), people: await team(tx, loc) };
       case "leads": {
@@ -100,7 +106,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     <div>
       <PageHeader title="Settings" description={`${ctx.organization.name} · ${ctx.location.name}`} />
       <nav className="mb-4 flex flex-wrap gap-1 border-b" aria-label="Settings sections">
-        {TABS.filter(([t]) => t !== "users" || canUsers).map(([t, label]) => (
+        {TABS.filter(([t]) => (t !== "users" || canUsers) && (t !== "calendars" || ctx.company.features.gohighlevel)).map(([t, label]) => (
           <Link key={t} href={`/settings?tab=${t}`} aria-current={tab === t ? "page" : undefined}
             className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === t ? "border-primary font-medium" : "border-transparent text-muted hover:text-foreground")}>
             {label}
@@ -116,7 +122,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               Scores are recalculated when you save. The score never uses sensitive personal details or guesses about income.
             </p>
             <ScoringWeightsForm
-              factors={Object.entries(SCORE_FACTORS).map(([id, f]) => ({ id, label: f.label, standard: f.points }))}
+              factors={Object.entries(SCORE_FACTORS).map(([id, f]) => ({ id, label: say(f.label, ctx.company), standard: f.points }))}
               weights={data.weights}
             />
           </CardBody>
@@ -139,13 +145,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </CardHeader>
             <CardBody>
               <p className="mb-3 text-sm text-muted">
-                GoHighLevel sub-account: {data.l.ghl_location_id ? <code>{data.l.ghl_location_id}</code> : "not connected"}. Quiet hours block outbound SMS and email from Steady CRM.
+                {ctx.company.features.gohighlevel && <>GoHighLevel sub-account: {data.l.ghl_location_id ? <code>{data.l.ghl_location_id}</code> : "not connected"}. </>}Quiet hours block outbound SMS and email from {ctx.company.product}.
               </p>
               <LocationForm l={data.l} />
             </CardBody>
           </Card>
         </div>
       )}
+
+      {data.kind === "company" && <CompanyForm profile={ctx.company.profile} fields={data.fields} />}
 
       {data.kind === "office" && <OfficeForm s={data.s} />}
 
@@ -158,7 +166,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <LeadsForm s={data.s} appUrl={env().APP_URL.replace(/\/$/, "")} texting={data.s.smsVia === "twilio" && twilioReady()} meta={{ ready: metaReady(), verify: metaReady() ? metaVerifyToken() : "", page: data.page }} />
       )}
 
-      {data.kind === "stages" && <div className="mb-4"><PipelineHome own={data.own} ghl={data.ghl} /></div>}
+      {data.kind === "stages" && ctx.company.features.gohighlevel && <div className="mb-4"><PipelineHome own={data.own} ghl={data.ghl} /></div>}
       {data.kind === "stages" && data.own && (
         <div className="space-y-4">
           {data.pipelines.length > 1 && (
@@ -169,7 +177,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           {[...data.pipelines].sort((a, b) => Number(b.is_default) - Number(a.is_default)).map((p) => {
             const stages = data.stages.filter((s) => s.pipeline_id === p.id).map(({ id, name, steady_stage, open }) => ({ id, name, steady_stage, open }));
             // The key starts the form over with what was saved, so new stages get their real ids.
-            return <PipelineEditor key={p.id + p.name + stages.map((s) => s.id + s.name + s.steady_stage).join()} pipeline={{ id: p.id, name: p.name }} stages={stages} meanings={STEADY_STAGES.map(([v, l]) => ({ v, l }))} />;
+            return <PipelineEditor key={p.id + p.name + stages.map((s) => s.id + s.name + s.steady_stage).join()} pipeline={{ id: p.id, name: p.name }} stages={stages} meanings={meanings} />;
           })}
         </div>
       )}
@@ -177,7 +185,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         data.stages.length === 0 ? <EmptyState title="No pipelines synced yet" body="Connect GoHighLevel under Integrations. Pipelines and stages appear here after the first sync." /> : (
           <Card>
             <CardBody className="text-sm text-muted">
-              Map each GoHighLevel stage to a Steady stage. Metrics such as qualified leads, close rate and estimate follow-ups rely on this mapping. New stages are guessed from their name; your choice always wins over the guess.
+              Map each GoHighLevel stage to a {say("Steady stage", ctx.company)}. Metrics such as qualified leads, close rate and estimate follow-ups rely on this mapping. New stages are guessed from their name; your choice always wins over the guess.
               <label className="mt-3 flex flex-wrap items-center gap-2 text-foreground">
                 <span className="font-medium">Main pipeline</span>
                 <MainPipelineSelect value={data.pipelines.find((p) => p.is_default)?.id ?? ""} options={data.pipelines.map((p) => ({ v: p.id, l: p.name }))} />
@@ -185,12 +193,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </label>
             </CardBody>
             <Table>
-              <thead><tr><Th>Pipeline</Th><Th>GoHighLevel stage</Th><Th className="text-right">Opportunities</Th><Th>Steady stage</Th></tr></thead>
+              <thead><tr><Th>Pipeline</Th><Th>GoHighLevel stage</Th><Th className="text-right">Opportunities</Th><Th>{say("Steady stage", ctx.company)}</Th></tr></thead>
               <tbody>
                 {data.stages.map((s) => (
                   <tr key={s.id}>
                     <Td className="text-muted">{s.pipeline}</Td><Td>{s.name}</Td><Td className="text-right tabular-nums">{s.opps}</Td>
-                    <Td><StageSelect id={s.id} value={s.steady_stage ?? ""} options={STEADY_STAGES.map(([v, l]) => ({ v, l }))} /></Td>
+                    <Td><StageSelect id={s.id} value={s.steady_stage ?? ""} options={meanings} /></Td>
                   </tr>
                 ))}
               </tbody>
@@ -202,7 +210,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {data.kind === "calendars" && (
         data.cals.length === 0 ? <EmptyState title="No calendars synced yet" body="Calendars appear here after GoHighLevel is connected." /> : (
           <Card>
-            <CardBody className="text-sm text-muted">Tell Steady CRM what each calendar is for. Installation and service calendars are left out of booking, show and close rates.</CardBody>
+            <CardBody className="text-sm text-muted">Tell {ctx.company.product} what each calendar is for. Installation and service calendars are left out of booking, show and close rates.</CardBody>
             <Table>
               <thead><tr><Th>Calendar</Th><Th className="text-right">Appointments</Th><Th>Used for</Th></tr></thead>
               <tbody>
@@ -226,7 +234,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 const shown = t === undefined ? "" : String(m.format === "percent" ? Math.round(t * 1000) / 10 : t);
                 return (
                   <tr key={m.id}>
-                    <Td>{m.label}</Td><Td className="text-muted">{m.group}</Td>
+                    <Td>{say(m.label, ctx.company)}</Td><Td className="text-muted">{m.group}</Td>
                     <Td><TargetInput metricId={m.id} initial={shown} suffix={m.format === "percent" ? "%" : m.format === "currency" ? "USD" : m.format === "minutes" ? "min" : ""} /></Td>
                   </tr>
                 );

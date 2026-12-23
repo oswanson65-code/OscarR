@@ -1,4 +1,6 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
+import { say } from "@/lib/company/profile";
 import type { Tx } from "@/lib/db";
 import { FOLLOW_UP_KINDS, type FollowUpKind } from "@/lib/followup/kinds";
 import { pickChannel, inQuietHours, type Channel, type Check, type ContactReach } from "@/lib/followup/compliance";
@@ -52,6 +54,7 @@ export async function followUpRecommendations(tx: Tx, locationId: string, opts: 
   const [loc] = await tx<{ timezone: string; quiet_hours_start: string; quiet_hours_end: string }[]>`
     select timezone, quiet_hours_start::text, quiet_hours_end::text from locations where id = ${locationId}`;
   if (!loc) return [];
+  const company = await loadCompany(tx, locationId);
 
   const cands: Any[] = [];
   const q = async (kind: FollowUpKind, rows: Promise<Any[]>, reason: (r: Any) => string, dedupe: (r: Any) => string) => {
@@ -74,7 +77,7 @@ export async function followUpRecommendations(tx: Tx, locationId: string, opts: 
     from appointments a join contacts c on c.id = a.contact_id left join lead_scores ls on ls.contact_id = c.id
     where a.location_id = ${locationId} and a.status = 'booked' and a.kind not in ('installation', 'service')
       and a.starts_at between ${now} and ${now}::timestamptz + interval '48 hours'`,
-    () => "Water test in the next 48 hours, not yet confirmed.", (r) => `confirm:${r.appointment_id}`);
+    () => say("Water test in the next 48 hours, not yet confirmed.", company), (r) => `confirm:${r.appointment_id}`);
 
   await q("no_show", tx<Any[]>`
     select ${select}, a.id as appointment_id, a.starts_at

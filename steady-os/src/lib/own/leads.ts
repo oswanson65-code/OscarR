@@ -65,8 +65,8 @@ export async function receiveLead(tx: Tx, locationId: string, v: LeadIn, now = n
   return { contactId: id, created };
 }
 
-export type AskPage = { id: string; title: string; brand: Partial<Brand> | null; company: string };
-const byKey = async (tx: Tx, key: string) => (await tx<AskPage[]>`select l.id, s.lead_title as title, o.brand, coalesce(o.brand->>'displayName', o.name) as company
+export type AskPage = { id: string; title: string; brand: Partial<Brand> | null; company: string; home: boolean };
+const byKey = async (tx: Tx, key: string) => (await tx<AskPage[]>`select l.id, s.lead_title as title, o.brand, coalesce(o.brand->>'displayName', o.name) as company, o.is_home as home
   from channel_settings s join locations l on l.id = s.location_id join organizations o on o.id = l.organization_id where s.lead_key = ${key} and s.lead_on`)[0] ?? null;
 /** The company a public lead address belongs to. Null when there is none or it is switched off. */
 export const askPage = (key: string) => withSystem((tx) => byKey(tx, key));

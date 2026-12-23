@@ -153,6 +153,17 @@ Everything here is per location, under **Settings > Booking and messages**, and 
 - **Texts to the owner's cell** use the location's own Twilio number, so they start once texts go through Twilio.
 - **Timing**: schedules run when the app is used, when a webhook arrives, and from the cron. The free Vercel plan only runs crons daily. For reminders on time, use Vercel Pro and set the worker cron in `vercel.json` to every minute.
 
+### Several companies
+
+Each company is an `organizations` row. Everything it owns hangs off its locations, and row-level security keeps companies apart. `tests/integration/companies.test.ts` puts a row in every table for one company and checks that another company's owner can't see, change or delete it. A new table with a `location_id` or `organization_id` is covered by itself.
+
+- **Add one** on the **Companies** page: name, a template, its first location and, if someone else runs it, their email. Only platform admins (`platform_admins`) see that page. The first is the home company's owner. The home company (`is_home`) is the one shown under the platform's own name and logo.
+- **Switch** with the company menu at the top of the sidebar. Someone can belong to several companies with a different role in each.
+- **Words and fields** are in each company's **Settings > Company words and fields**: what it calls its sales visit, what its AI knows, and extra customer fields.
+- **Features** are switched on the Companies page. A switched-off feature takes its permissions away, so its menus, pages and actions all close. Its records stay.
+- **In code**, codes such as `water_test` are the same for every company; only labels change. Take the company from `ctx.company` or `loadCompany`, and pass the app's own standing text through `say()`. Never pass it anything a person wrote.
+- **Not separate yet**: the Twilio, Resend and Meta keys are shared by the whole install. Each location has its own number, sender and page.
+
 ## 6. Background work and plans
 
 Queued work (webhooks, pushes to GoHighLevel, replies, imports) runs right after the request that created it and

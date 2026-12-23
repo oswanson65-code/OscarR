@@ -5,14 +5,15 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useTheme } from "next-themes";
 import { DropdownMenu, Popover } from "radix-ui";
-import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, X, MapPin, Check, Sparkles, Maximize2, Plus } from "lucide-react";
+import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, Building2, X, MapPin, Check, Sparkles, Maximize2, Plus } from "lucide-react";
+import { useCompany } from "@/components/company";
 import { Chat } from "@/components/ai/chat";
 import type { NavGroup, NavItem } from "@/lib/nav/items";
 import type { LocationSummary, Brand } from "@/lib/auth/context";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { cn } from "@/lib/ui/cn";
 import { NavIcon } from "@/components/shell/icons";
-import { LogoMark, Wordmark } from "@/components/brand/logo";
+import { Initial, LogoMark, Wordmark } from "@/components/brand/logo";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { Toaster } from "@/components/ui/toast";
 import {
@@ -34,6 +35,7 @@ type Props = {
 };
 
 const SIDEBAR_KEY = "steady.sidebar";
+const LOCATION_KEY = "steady.location";
 function subscribeSidebar(cb: () => void) {
   window.addEventListener(SIDEBAR_KEY, cb);
   window.addEventListener("storage", cb);
@@ -53,6 +55,7 @@ function Count({ n, className }: { n: number; className?: string }) {
 }
 
 export function Shell({ nav, create, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, children }: Props) {
+  const { company, t } = useCompany();
   const [aiOpen, setAiOpen] = useState(false);
   const collapsed = useSyncExternalStore(subscribeSidebar, () => localStorage.getItem(SIDEBAR_KEY) === "collapsed", () => false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -73,6 +76,16 @@ export function Shell({ nav, create, user, locations, activeLocationId, brand, u
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Another tab switched company: start this one over, so nothing is saved to the wrong company.
+  useEffect(() => {
+    // A full load on purpose: every open form and cached page belongs to the company this tab was on.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    const onSwitch = (e: StorageEvent) => { if (e.key === LOCATION_KEY && e.newValue && e.newValue !== activeLocationId) window.location.assign("/"); };
+    window.addEventListener("storage", onSwitch);
+    return () => window.removeEventListener("storage", onSwitch);
+  }, [activeLocationId]);
+  useEffect(() => { localStorage.setItem(LOCATION_KEY, activeLocationId); }, [activeLocationId]);
+
   const toggle = () => {
     localStorage.setItem(SIDEBAR_KEY, collapsed ? "open" : "collapsed");
     window.dispatchEvent(new Event(SIDEBAR_KEY));
@@ -89,14 +102,12 @@ export function Shell({ nav, create, user, locations, activeLocationId, brand, u
     return (
       <nav aria-label="Main" className="flex h-full flex-col">
         <div className={cn("flex h-16 items-center gap-2 px-4", !wide && "justify-center px-0")}>
-          <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-lg" aria-label="Steady CRM home">
+          <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-lg" aria-label={t("Steady CRM home")}>
             {brand.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={brand.logoUrl} alt="" className="size-8 rounded-[9px]" />
-            ) : (
-              <LogoMark />
-            )}
-            {wide && <Wordmark />}
+            ) : company.home ? <LogoMark /> : <Initial name={company.name} brand={brand} />}
+            {wide && (company.home ? <Wordmark /> : <span className="truncate text-[16px] font-semibold tracking-[-0.02em]">{company.name}</span>)}
           </Link>
           {isMobile && (
             <button className="ml-auto rounded-full p-2 text-muted hover:bg-surface-muted hover:text-foreground" onClick={() => setMobileOpen(false)} aria-label="Close menu">
@@ -160,9 +171,8 @@ export function Shell({ nav, create, user, locations, activeLocationId, brand, u
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur-xl md:px-6">
-          <Link href="/" className="flex items-center gap-2 [--wm-bg:var(--background)] md:hidden" aria-label="Steady CRM home">
-            <LogoMark className="size-7" />
-            <Wordmark />
+          <Link href="/" className="flex items-center gap-2 [--wm-bg:var(--background)] md:hidden" aria-label={t("Steady CRM home")}>
+            {company.home ? <><LogoMark className="size-7" /><Wordmark /></> : <><Initial name={company.name} brand={brand} className="size-7 text-[13px]" /><span className="max-w-[40vw] truncate text-[16px] font-semibold tracking-[-0.02em]">{company.name}</span></>}
           </Link>
           <button
             onClick={() => setPaletteOpen(true)}
@@ -180,30 +190,30 @@ export function Shell({ nav, create, user, locations, activeLocationId, brand, u
               <button
                 onClick={() => setAiOpen(true)}
                 className="mr-1 flex h-9 items-center gap-1.5 rounded-full bg-[linear-gradient(135deg,var(--primary),var(--sky))] px-3 text-[13px] font-medium text-white shadow-[0_4px_14px_-4px_rgb(37_99_255/.55)] transition-transform hover:scale-[1.02] active:scale-[.98] sm:px-3.5"
-                aria-label="Ask Steady AI"
+                aria-label={t("Ask Steady AI")}
               >
                 <Sparkles className="size-4" />
-                <span className="hidden sm:inline">Ask Steady AI</span>
+                <span className="hidden sm:inline">Ask {company.ai}</span>
               </button>
             )}
             <ThemeToggle />
-            <Notifications initialUnread={unread} />
+            <Notifications initialUnread={unread} locations={locations} activeId={activeLocationId} />
             <UserMenu user={user} />
           </div>
         </header>
         <main id="main" className="mx-auto w-full max-w-[1360px] flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-10">{children}</main>
       </div>
       <nav aria-label="Quick" className="fixed inset-x-3 bottom-3 z-40 flex items-stretch justify-around rounded-2xl border bg-surface/90 p-1.5 shadow-pop backdrop-blur-xl md:hidden" style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
-        {tabs.map((t) => {
-          const active = isActive(t.href);
+        {tabs.map((tab) => {
+          const active = isActive(tab.href);
           return (
-            <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined}
+            <Link key={tab.href} href={tab.href} aria-current={active ? "page" : undefined}
               className={cn("flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium", active ? "bg-primary-soft text-primary" : "text-muted")}>
               <span className="relative">
-                <NavIcon name={t.icon} className="size-5" />
-                {counts[t.href] > 0 && <Count n={counts[t.href]} className="absolute -right-3.5 -top-1.5" />}
+                <NavIcon name={tab.icon} className="size-5" />
+                {counts[tab.href] > 0 && <Count n={counts[tab.href]} className="absolute -right-3.5 -top-1.5" />}
               </span>
-              <span className="truncate">{t.label}</span>
+              <span className="truncate">{tab.label}</span>
             </Link>
           );
         })}
@@ -215,14 +225,14 @@ export function Shell({ nav, create, user, locations, activeLocationId, brand, u
       {aiOpen && (
         <div className="fixed inset-0 z-50">
           <div className="animate-fade absolute inset-0 bg-[#060a13]/35 backdrop-blur-[2px]" onClick={() => setAiOpen(false)} />
-          <aside role="dialog" aria-label="Steady AI" className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l bg-surface shadow-pop">
+          <aside role="dialog" aria-label={t("Steady AI")} className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l bg-surface shadow-pop">
             <div className="flex h-16 items-center gap-2 border-b px-4">
               <span className="grid size-8 place-items-center rounded-lg bg-[linear-gradient(135deg,var(--primary),var(--sky))] text-white"><Sparkles className="size-4" /></span>
-              <span className="text-[15px] font-semibold">Steady AI</span>
+              <span className="text-[15px] font-semibold">{company.ai}</span>
               <Link href="/ai" onClick={() => setAiOpen(false)} className="ml-auto rounded-full p-2 text-muted hover:bg-surface-muted hover:text-foreground" aria-label="Open full screen">
                 <Maximize2 className="size-4" />
               </Link>
-              <button onClick={() => setAiOpen(false)} className="rounded-full p-2 text-muted hover:bg-surface-muted hover:text-foreground" aria-label="Close Steady AI">
+              <button onClick={() => setAiOpen(false)} className="rounded-full p-2 text-muted hover:bg-surface-muted hover:text-foreground" aria-label={t("Close Steady AI")}>
                 <X className="size-4" />
               </button>
             </div>
@@ -264,6 +274,9 @@ function LocationSwitcher({ locations, activeId }: { locations: LocationSummary[
   const router = useRouter();
   const [pending, start] = useTransition();
   const active = locations.find((l) => l.id === activeId);
+  const companies = [...new Map(locations.map((l) => [l.organizationId, l.company]))];
+  const several = companies.length > 1;
+  const label = several ? active?.company : active?.name;
   if (locations.length <= 1) {
     return (
       <div className="mx-3 mb-3 flex items-center gap-2 rounded-xl border bg-surface-muted/60 px-3 py-2 text-[12.5px] text-muted">
@@ -271,27 +284,34 @@ function LocationSwitcher({ locations, activeId }: { locations: LocationSummary[
       </div>
     );
   }
+  const go = (l: LocationSummary) => start(async () => {
+    await switchLocation(l.id);
+    // The page open now shows a record of the old company, so start from the new one's home.
+    if (l.organizationId !== active?.organizationId) router.push("/");
+    router.refresh();
+  });
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="mx-3 mb-3 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-xl border bg-surface-muted/60 px-3 py-2 text-left text-[12.5px] transition-colors hover:border-primary/40" aria-label="Switch location">
-        <MapPin className="size-3.5 text-primary" />
-        <span className="truncate">{active?.name}</span>
-        <ChevronsUpDown className="ml-auto size-3.5 text-muted" />
+      <DropdownMenu.Trigger className="mx-3 mb-3 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-xl border bg-surface-muted/60 px-3 py-2 text-left text-[12.5px] transition-colors hover:border-primary/40" aria-label={several ? "Switch company" : "Switch location"}>
+        {several ? <Building2 className="size-3.5 shrink-0 text-primary" /> : <MapPin className="size-3.5 shrink-0 text-primary" />}
+        <span className="min-w-0"><span className={cn("block truncate", several && "font-medium")}>{label}</span>{several && <span className="block truncate text-[11.5px] text-muted">{active?.name}</span>}</span>
+        <ChevronsUpDown className="ml-auto size-3.5 shrink-0 text-muted" />
         {active?.isDemo && <span className="rounded-full bg-warning/15 px-1.5 text-[10.5px] text-warning">Demo</span>}
         {pending && <span className="ml-auto text-[11px] text-muted">Switching…</span>}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} className="z-50 min-w-56 rounded-xl border bg-surface p-1 shadow-pop">
-          {locations.map((l) => (
-            <DropdownMenu.Item
-              key={l.id}
-              onSelect={() => start(async () => { await switchLocation(l.id); router.refresh(); })}
-              className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-surface-muted"
-            >
-              {l.id === activeId ? <Check className="size-3.5" /> : <span className="size-3.5" />}
-              {l.name}
-              {l.isDemo && <span className="ml-auto rounded bg-warning/15 px-1 text-[10.5px] text-warning">Demo</span>}
-            </DropdownMenu.Item>
+        <DropdownMenu.Content align="start" sideOffset={4} className="z-[60] max-h-[70vh] min-w-56 max-w-[80vw] overflow-y-auto rounded-xl border bg-surface p-1 shadow-pop">
+          {companies.map(([id, name]) => (
+            <DropdownMenu.Group key={id}>
+              {several && <DropdownMenu.Label className="truncate px-2 pb-0.5 pt-2 text-[11.5px] font-medium text-muted">{name}</DropdownMenu.Label>}
+              {locations.filter((l) => l.organizationId === id).map((l) => (
+                <DropdownMenu.Item key={l.id} onSelect={() => go(l)} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-surface-muted">
+                  {l.id === activeId ? <Check className="size-3.5 shrink-0" /> : <span className="size-3.5 shrink-0" />}
+                  {l.name}
+                  {l.isDemo && <span className="ml-auto rounded bg-warning/15 px-1 text-[10.5px] text-warning">Demo</span>}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Group>
           ))}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
@@ -310,7 +330,9 @@ function ThemeToggle() {
   );
 }
 
-function Notifications({ initialUnread }: { initialUnread: number }) {
+function Notifications({ initialUnread, locations, activeId }: { initialUnread: number; locations: LocationSummary[]; activeId: string }) {
+  const router = useRouter();
+  const several = new Set(locations.map((l) => l.organizationId)).size > 1;
   const [items, setItems] = useState<NotificationItem[] | null>(null);
   const [unread, setUnread] = useState(initialUnread);
   const [error, setError] = useState(false);
@@ -343,10 +365,15 @@ function Notifications({ initialUnread }: { initialUnread: number }) {
             {!error && items === null && <p className="p-3 text-[13px] text-muted">Loading…</p>}
             {items?.length === 0 && <p className="p-3 text-[13px] text-muted">You are all caught up.</p>}
             {items?.map((n) => (
-              <Link key={n.id} href={n.link ?? "#"} className={cn("block border-b px-3 py-2 last:border-0 hover:bg-surface-muted", !n.read && "bg-primary-soft/60")}>
+              <Link key={n.id} href={n.link ?? "#"} onClick={(e) => {
+                // It belongs to another company or location: open that one first.
+                if (!n.locationId || n.locationId === activeId || !locations.some((l) => l.id === n.locationId)) return;
+                e.preventDefault();
+                void switchLocation(n.locationId).then(() => { router.push(n.link ?? "/"); router.refresh(); });
+              }} className={cn("block border-b px-3 py-2 last:border-0 hover:bg-surface-muted", !n.read && "bg-primary-soft/60")}>
                 <div className="text-[13px] font-medium">{n.title}</div>
                 {n.body && <div className="line-clamp-2 text-[12px] text-muted">{n.body}</div>}
-                <div className="mt-0.5 text-[11px] text-muted">{new Date(n.createdAt).toLocaleString()}</div>
+                <div className="mt-0.5 text-[11px] text-muted">{several && n.locationId ? `${locations.find((l) => l.id === n.locationId)?.company ?? ""} · ` : ""}{new Date(n.createdAt).toLocaleString()}</div>
               </Link>
             ))}
           </div>

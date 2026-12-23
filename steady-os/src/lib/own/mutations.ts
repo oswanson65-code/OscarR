@@ -11,9 +11,8 @@ import { advanceDeal, FlowError, newToken } from "@/lib/backoffice/flow";
 import { normalizePhone } from "@/lib/ghl/mappers";
 import { connectNumber } from "@/lib/messaging/twilio";
 import { bookOnline, busyTimes, cancelVisit, lockCalendar } from "@/lib/own/booking";
-import { TEXT_CONSENT } from "@/lib/own/consent";
 import { unsubscribe } from "@/lib/own/contacts";
-import { SCHEDULE_IDS, SCHEDULES } from "@/lib/own/schedules";
+import { SCHEDULE_IDS, STEP_COUNT } from "@/lib/own/schedules";
 import { loadChannels, resendReady, twilioReady } from "@/lib/own/settings";
 import { localToUtc } from "@/lib/own/slots";
 
@@ -31,7 +30,7 @@ const channelsSchema = z.object({
   bookingHost: z.string().max(80), bookingMinutes: whole(15, 480, "a visit length"), bookingGapMinutes: whole(0, 240, "a travel time"), bookingLeadHours: whole(0, 168, "a notice period"), bookingDaysAhead: whole(1, 90, "how many days ahead"),
   bookingHours: z.record(z.string().regex(/^[0-6]$/), z.tuple([clock, clock]).refine(([a, b]) => a < b, "Closing time has to be after opening time")),
   bookingDaysOff: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date")).max(100, "That is too many days off").transform((d) => [...new Set(d)].sort()),
-  followupMode: z.enum(["off", "approve", "auto"]), followups: z.object(Object.fromEntries(SCHEDULE_IDS.map((id) => [id, z.object({ on: z.boolean(), texts: z.array(text.min(1, "Messages can't be empty")).length(SCHEDULES[id].steps.length) })])) as Record<(typeof SCHEDULE_IDS)[number], z.ZodObject<{ on: z.ZodBoolean; texts: z.ZodArray<z.ZodString> }>>),
+  followupMode: z.enum(["off", "approve", "auto"]), followups: z.object(Object.fromEntries(SCHEDULE_IDS.map((id) => [id, z.object({ on: z.boolean(), texts: z.array(text.min(1, "Messages can't be empty")).length(STEP_COUNT[id]) })])) as Record<(typeof SCHEDULE_IDS)[number], z.ZodObject<{ on: z.ZodBoolean; texts: z.ZodArray<z.ZodString> }>>),
 });
 
 export async function saveChannels(input: z.input<typeof channelsSchema>): Promise<Result> {
@@ -140,7 +139,7 @@ export async function bookPublicVisit(input: z.input<typeof bookSchema>): Promis
     const ip = await visitor(6, "book");
     const v = bookSchema.parse(input);
     if (v.website) return { ok: false, error: "We couldn't book that online. Please call us." }; // hidden field only bots fill in
-    const r = await bookOnline({ ...v, startsAt: new Date(v.startsAt), consentText: TEXT_CONSENT, ip });
+    const r = await bookOnline({ ...v, startsAt: new Date(v.startsAt), ip });
     return { ok: true, message: "You're booked!", href: `/b/${r.token}` };
   } catch (e) { return fail(e); }
 }

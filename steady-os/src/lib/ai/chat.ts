@@ -4,7 +4,7 @@ import { z } from "zod";
 import { withUser } from "@/lib/db";
 import type { AppContext } from "@/lib/auth/context";
 import { provider, NotConfiguredError, type AiProvider } from "@/lib/ai/provider";
-import { SYSTEM_PROMPT, contextBlock } from "@/lib/ai/prompt";
+import { contextBlock, systemPrompt } from "@/lib/ai/prompt";
 import { TOOL_BY_NAME, toolDefinitions, toolsFor, type AiTool } from "@/lib/ai/tools";
 
 type Block = Anthropic.Beta.BetaContentBlock;
@@ -65,7 +65,7 @@ export const chatInput = z.object({
 export async function runChat(ctx: AppContext, input: z.infer<typeof chatInput>, emit: (e: ChatEvent) => void, opts: { signal?: AbortSignal; ai?: AiProvider } = {}) {
   const ai = opts.ai ?? provider();
   const allowed = toolsFor(ctx.permissions);
-  const toolDefs = toolDefinitions(allowed);
+  const toolDefs = toolDefinitions(allowed, ctx.company);
 
   // 1. Thread and history.
   const { threadId, history } = await withUser(ctx.userId, async (tx) => {
@@ -98,14 +98,14 @@ export async function runChat(ctx: AppContext, input: z.infer<typeof chatInput>,
   const messages = history;
   for (let round = 0; ; round++) {
     const msg = await ai.streamTurn({
-      system: SYSTEM_PROMPT, messages, tools: toolDefs, signal: opts.signal,
+      system: systemPrompt(ctx.company), messages, tools: toolDefs, signal: opts.signal,
       onText: (delta) => emit({ type: "text", delta }),
     });
     const content = replayable(msg.content);
 
     if (msg.stop_reason === "refusal") {
-      await saveNotice(ctx, threadId, "Steady AI could not help with that request. Try rephrasing it.");
-      emit({ type: "notice", text: "Steady AI could not help with that request. Try rephrasing it." });
+      await saveNotice(ctx, threadId, REFUSED(ctx));
+      emit({ type: "notice", text: REFUSED(ctx) });
       break;
     }
     const toolUses = content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
@@ -136,8 +136,8 @@ export async function runChat(ctx: AppContext, input: z.infer<typeof chatInput>,
     messages.push({ role: "assistant", content }, { role: "user", content: results });
 
     if (round + 1 >= MAX_TOOL_ROUNDS) {
-      await saveNotice(ctx, threadId, "Steady AI stopped after many lookups. Ask a narrower question to continue.");
-      emit({ type: "notice", text: "Steady AI stopped after many lookups. Ask a narrower question to continue." });
+      await saveNotice(ctx, threadId, TOO_LONG(ctx));
+      emit({ type: "notice", text: TOO_LONG(ctx) });
       break;
     }
   }
@@ -146,6 +146,8 @@ export async function runChat(ctx: AppContext, input: z.infer<typeof chatInput>,
 }
 
 export class ChatError extends Error {}
+const REFUSED = (ctx: AppContext) => `${ctx.company.ai} could not help with that request. Try rephrasing it.`;
+const TOO_LONG = (ctx: AppContext) => `${ctx.company.ai} stopped after many lookups. Ask a narrower question to continue.`;
 
 async function runTool(
   ctx: AppContext, threadId: string, tu: Anthropic.Beta.BetaToolUseBlock, allowed: AiTool[], emit: (e: ChatEvent) => void,

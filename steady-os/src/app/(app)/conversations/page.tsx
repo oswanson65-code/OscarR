@@ -37,7 +37,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
     if (!activeId) return { list, active: null };
     const [conv] = await tx<(ListRow & { dnd: boolean; assigned_to: string | null; lifecycle: string | null })[]>`
       select cv.id, cv.contact_id, ct.full_name, ct.email::text, ct.phone, cv.status, cv.assigned_to, ct.dnd, ct.lifecycle
-      from conversations cv left join contacts ct on ct.id = cv.contact_id where cv.id = ${activeId}`;
+      from conversations cv left join contacts ct on ct.id = cv.contact_id where cv.id = ${activeId} and cv.location_id = ${ctx.location.id}`;
     if (!conv) return { list, active: null };
     const messages = await tx<{ id: string; kind: string; channel: string; direction: string; body: string | null; subject: string | null; status: string | null; at: Date; author: string | null; duration: number | null }[]>`
       select m.id, 'message' as kind, m.channel, m.direction, m.body, m.subject, m.status, m.sent_at as at, p.full_name as author, m.call_duration_seconds as duration
@@ -141,12 +141,12 @@ export default async function ConversationsPage({ searchParams }: { searchParams
               <h2 className="mb-1 mt-5 text-[12px] font-medium uppercase tracking-wide text-muted">Next appointment</h2>
               {data.active.nextAppt ? (
                 <div>{inTz(data.active.nextAppt.starts_at, ctx.location.timezone, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · {data.active.nextAppt.status}</div>
-              ) : <div className="text-muted">None scheduled. Book from the GoHighLevel calendar.</div>}
+              ) : <div className="text-muted">{ctx.company.features.gohighlevel ? "None scheduled. Book from the GoHighLevel calendar." : "None scheduled."}</div>}
               {data.active.conv.contact_id && <div className="mt-5"><NoteBox contactId={data.active.conv.contact_id} /></div>}
             </aside>
           </Fragment>
         ) : (
-          <div className={cn("place-items-center p-6 md:grid", data.list.length > 0 ? "hidden" : "grid")}><EmptyState title="No conversation selected" body="Conversations appear once GoHighLevel is connected and messages sync." /></div>
+          <div className={cn("place-items-center p-6 md:grid", data.list.length > 0 ? "hidden" : "grid")}><EmptyState title="No conversation selected" body={ctx.company.features.gohighlevel ? "Conversations appear once GoHighLevel is connected and messages sync." : "Texts and emails with your customers show up here."} /></div>
         )}
       </Card>
     </div>

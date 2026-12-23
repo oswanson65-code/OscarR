@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePage } from "@/lib/auth/context";
+import { say, visitKinds } from "@/lib/company/profile";
+import { loadFields } from "@/lib/company/load";
+import type { FieldValues } from "@/lib/company/fields";
+import { FieldValuesForm } from "@/components/crm/field-values";
 import { withUser } from "@/lib/db";
 import { ScoreBadge } from "@/components/scoring/score-badge";
 import { ScoreOverride } from "@/components/scoring/client";
@@ -22,12 +26,13 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const tz = ctx.location.timezone;
+  const kinds = visitKinds(ctx.company);
 
   const data = await withUser(ctx.userId, async (tx) => {
-    const [c] = await tx<{ id: string; full_name: string | null; email: string | null; phone: string | null; address1: string | null; city: string | null; state: string | null; postal_code: string | null; source: string | null; tags: string[]; dnd: boolean; lifecycle: string; lifecycle_reason: string | null; created: Date; customer_concerns: string | null; owner: string | null; ghl_id: string | null }[]>`
-      select c.id, c.full_name, c.email::text, c.phone, c.address1, c.city, c.state, c.postal_code, c.source, c.tags, c.dnd, c.lifecycle, c.lifecycle_reason,
+    const [c] = await tx<{ id: string; full_name: string | null; email: string | null; phone: string | null; address1: string | null; city: string | null; state: string | null; postal_code: string | null; source: string | null; tags: string[]; dnd: boolean; lifecycle: string; lifecycle_reason: string | null; created: Date; customer_concerns: string | null; owner: string | null; ghl_id: string | null; custom: FieldValues }[]>`
+      select c.id, c.custom, c.full_name, c.email::text, c.phone, c.address1, c.city, c.state, c.postal_code, c.source, c.tags, c.dnd, c.lifecycle, c.lifecycle_reason,
         coalesce(c.ghl_created_at, c.created_at) as created, c.customer_concerns, u.name as owner, c.ghl_id
-      from contacts c left join ghl_users u on u.location_id = c.location_id and u.ghl_id = c.assigned_ghl_user_id where c.id = ${id}`;
+      from contacts c left join ghl_users u on u.location_id = c.location_id and u.ghl_id = c.assigned_ghl_user_id where c.id = ${id} and c.location_id = ${ctx.location.id}`;
     if (!c) return null;
     const [attr] = await tx<{ first_source: string | null; first_campaign: string | null; first_ad: string | null; first_landing_page: string | null; last_source: string | null; last_campaign: string | null; click_ids: Record<string, string> | null }[]>`
       select first_source, first_campaign, first_ad, first_landing_page, last_source, last_campaign, click_ids from lead_attribution where contact_id = ${id}`;
@@ -43,9 +48,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
       union all
       select n.created_at, 'note', 'Note by ' || coalesce(p.full_name, 'team'), n.body from internal_notes n left join profiles p on p.id = n.author_id where n.contact_id = ${id}
       union all
-      select a.starts_at, 'appointment', initcap(replace(a.kind, '_', ' ')) || ' · ' || a.status, a.address from appointments a where a.contact_id = ${id}
+      select a.starts_at, 'appointment', case a.kind when 'water_test' then ${kinds.water_test} when 'installation' then ${kinds.installation} when 'service' then ${kinds.service} else ${kinds.other} end || ' · ' || a.status, a.address from appointments a where a.contact_id = ${id}
       union all
-      select h.changed_at, 'stage', 'Moved to ' || coalesce(s.name, 'unknown stage') || case when h.source = 'steady_os' then ' in Steady CRM' else '' end,
+      select h.changed_at, 'stage', 'Moved to ' || coalesce(s.name, 'unknown stage') || case when h.source = 'steady_os' then ${` in ${ctx.company.product}`} else '' end,
         case when h.to_status is distinct from h.from_status then 'Status ' || coalesce(h.to_status, '') else null end
       from opportunity_stage_history h join opportunities o on o.id = h.opportunity_id left join pipeline_stages s on s.id = h.to_stage_id where o.contact_id = ${id}
       union all
@@ -66,8 +71,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
       union all select 'invoice', id, number, title, status, total::float, amount_paid::float, null, due_on::text, created_at from invoices where contact_id = ${id}
       union all select 'plan', id, 0, name, status, price::float, 0, null, next_visit_on::text, created_at from service_plans where contact_id = ${id}
       order by created_at desc limit 40`;
-    const today = await localToday(tx, ctx.location.id);
-    return { work, today, c, attr, consent, opps, events, score, enrollments, workflows };
+    const today = await localToday(tx, ctx.location.id), fields = await loadFields(tx, ctx.organization.id);
+    return { fields, work, today, c, attr, consent, opps, events, score, enrollments, workflows };
   });
   if (!data) notFound();
   const { c } = data;
@@ -76,7 +81,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   return (
     <div>
       <PageHeader title={displayName(c)} description={`${c.lifecycle === "customer" ? "Customer" : c.lifecycle === "not_lead" ? `Not a lead (${(c.lifecycle_reason ?? "set aside").toLowerCase()}) · Contact` : "Lead"} since ${inTz(c.created, tz, { month: "short", day: "numeric", year: "numeric" })}${c.owner ? ` · Owner: ${c.owner}` : ""}`}
-        actions={<>{c.dnd && <Badge tone="danger">Opted out of messages</Badge>}{!c.ghl_id && <Badge tone="warning">Not yet in GoHighLevel</Badge>}</>} />
+        actions={<>{c.dnd && <Badge tone="danger">Opted out of messages</Badge>}{!c.ghl_id && ctx.company.features.gohighlevel && <Badge tone="warning">Not yet in GoHighLevel</Badge>}</>} />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {c.phone && <CallButton phone={c.phone} name={displayName(c)} />}
         {ctx.permissions.has("conversations.reply") && !c.dnd && <MessageButton contactId={c.id} name={displayName(c)} />}
@@ -117,6 +122,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             {c.customer_concerns && <div className="pt-2"><span className="text-muted">Concerns: </span>{c.customer_concerns}</div>}
             {c.tags.length > 0 && <div className="flex flex-wrap gap-1 pt-2">{c.tags.map((t) => <Badge key={t}>{t}</Badge>)}</div>}
           </CardBody></Card>
+          {data.fields.length > 0 && (
+            <Card><CardHeader><CardTitle>Details</CardTitle></CardHeader><CardBody><FieldValuesForm contactId={c.id} fields={data.fields} values={c.custom} canEdit={ctx.permissions.has("customers.edit")} /></CardBody></Card>
+          )}
           <Card><CardHeader><CardTitle>Lead score</CardTitle>{data.score && <ScoreBadge score={data.score.override_score ?? data.score.score} overridden={data.score.override_score != null} />}</CardHeader><CardBody className="space-y-2 text-[13px]">
             {!data.score && <div className="text-muted">Not scored yet. Scores refresh after each sync, or from the Leads page.</div>}
             {data.score && (
@@ -152,8 +160,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             {data.consent.length === 0 ? <div className="text-muted">No consent records. Treat as unknown: do not send automated texts.</div> :
               data.consent.map((r, i) => <div key={i} className="flex justify-between"><span>{r.channel}: {r.status}</span><span className="text-muted">{r.method}</span></div>)}
           </CardBody></Card>
-          <Card><CardHeader><CardTitle>GoHighLevel workflows</CardTitle></CardHeader><CardBody className="space-y-2 text-[13px]">
-            {data.enrollments.length === 0 && <div className="text-muted">Not added to any workflow from Steady OS. Workflows GoHighLevel starts on its own show in GoHighLevel.</div>}
+          {ctx.company.features.gohighlevel && <Card><CardHeader><CardTitle>GoHighLevel workflows</CardTitle></CardHeader><CardBody className="space-y-2 text-[13px]">
+            {data.enrollments.length === 0 && <div className="text-muted">Not added to any workflow from {ctx.company.product}. Workflows GoHighLevel starts on its own show in GoHighLevel.</div>}
             {data.enrollments.map((e) => (
               <div key={e.id} className="flex items-start justify-between gap-2">
                 <div className="min-w-0"><div>{e.name}</div>
@@ -164,9 +172,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             {ctx.permissions.has("conversations.reply") && !c.dnd && (
               <EnrollForm contactId={c.id} workflows={data.workflows
                 .filter((w) => !isPlaybookId(w.playbook) || PLAYBOOK_BY_ID[w.playbook].enrollable)
-                .map((w) => ({ id: w.id, label: isPlaybookId(w.playbook) ? `${PLAYBOOK_BY_ID[w.playbook].name}: ${w.name}` : w.name }))} />
+                .map((w) => ({ id: w.id, label: isPlaybookId(w.playbook) ? `${say(PLAYBOOK_BY_ID[w.playbook].name, ctx.company)}: ${w.name}` : w.name }))} />
             )}
-          </CardBody></Card>
+          </CardBody></Card>}
           <Card><CardBody><NoteBox contactId={c.id} /></CardBody></Card>
         </div>
       </div>

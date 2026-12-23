@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import { useState } from "react";
 import { Badge, Card, CardBody, CardHeader, CardTitle, Input } from "@/components/ui/basic";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ function Copy({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 export function LeadsForm({ s, appUrl, texting, meta }: Props) {
+  const { company, t } = useCompany();
   const [v, setV] = useState({ leadOn: s.leadOn, leadTitle: s.leadTitle, alertPhone: s.alertPhone ?? "", alerts: s.alerts });
   const [page, setPage] = useState({ pageId: "", token: "" });
   const { pending, run } = useRun();
@@ -44,7 +46,7 @@ export function LeadsForm({ s, appUrl, texting, meta }: Props) {
             {!texting && <p className="text-[13px] text-muted">You can fill this in now. Texts start once your own Twilio number is sending texts under Booking and messages.</p>}
             <Field label="Your cell number" hint="At night they wait until your quiet hours end.">{(id) => <Input id={id} type="tel" value={v.alertPhone} onChange={(e) => setV({ ...v, alertPhone: e.target.value })} />}</Field>
             <fieldset className="space-y-1.5"><legend className="mb-1 text-[13px] font-medium">Text me when</legend>
-              {ALERT_KINDS.map((k) => <label key={k} className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={v.alerts.includes(k)} onChange={(e) => setV({ ...v, alerts: e.target.checked ? [...v.alerts, k] : v.alerts.filter((x) => x !== k) })} />{ALERTS[k]}</label>)}
+              {ALERT_KINDS.map((k) => <label key={k} className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={v.alerts.includes(k)} onChange={(e) => setV({ ...v, alerts: e.target.checked ? [...v.alerts, k] : v.alerts.filter((x) => x !== k) })} />{t(ALERTS[k])}</label>)}
             </fieldset>
           </CardBody>
         </Card>
@@ -58,7 +60,7 @@ export function LeadsForm({ s, appUrl, texting, meta }: Props) {
             <p className="text-[13px] text-muted">{meta.page.lastLead ? `Last lead came in ${meta.page.lastLead}.` : "No lead has come in yet. Send a test one from Facebook's lead ads testing tool."}</p>
             {meta.page.error && <p className="text-[13px] text-danger">{meta.page.error}</p>}
             <Button type="button" variant="secondary" disabled={pending} onClick={() => run(disconnectPage)}>Disconnect</Button>
-          </> : <p className="text-[13px] text-muted">Leads from your Facebook and Instagram ads come straight here, without GoHighLevel in between.</p>}
+          </> : <p className="text-[13px] text-muted">Leads from your Facebook and Instagram ads come straight here{company.features.gohighlevel && ", without GoHighLevel in between"}.</p>}
           {!meta.ready ? <p className="text-[13px] text-muted">This needs a Facebook app first. Once its secret is added in Vercel, you can connect your page here.</p> : (
             <details open={!meta.page}><summary className="cursor-pointer text-[13px] text-primary">{meta.page ? "Change the page or its token" : "Connect your page"}</summary>
               <div className="mt-3 space-y-3">

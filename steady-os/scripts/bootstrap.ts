@@ -29,7 +29,7 @@ const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1, onnotic
 async function main() {
   await sql.begin(async (tx) => {
     let [org] = await tx<{ id: string }[]>`select id from organizations where name = ${orgName}`;
-    if (!org) [org] = await tx<{ id: string }[]>`insert into organizations (name, brand) values (${orgName},
+    if (!org) [org] = await tx<{ id: string }[]>`insert into organizations (name, is_home, brand) values (${orgName}, not exists (select 1 from organizations where is_home),
       ${tx.json({ displayName: orgName, primaryColor: "#0B2545", accentColor: "#5FA8D3", logoUrl: null })}) returning id`;
     const slug = locName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const [loc] = await tx<{ id: string }[]>`insert into locations (organization_id, name, slug, timezone, ghl_location_id)
@@ -42,6 +42,7 @@ async function main() {
         select ${org.id}, null, ${p.id}, 'owner' where not exists (
           select 1 from memberships where organization_id = ${org.id} and profile_id = ${p.id} and role = 'owner' and location_id is null)`;
       await tx`update profiles set default_location_id = coalesce(default_location_id, ${loc.id}) where id = ${p.id}`;
+      await tx`insert into platform_admins (profile_id) select ${p.id} where not exists (select 1 from platform_admins) and exists (select 1 from organizations where id = ${org.id} and is_home)`;
       console.log("Existing account found: owner access granted.");
     } else {
       await tx`insert into invitations (organization_id, location_id, email, role)

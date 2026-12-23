@@ -9,6 +9,7 @@ import { z } from "zod";
 import { AuthzError, requireAction } from "@/lib/auth/context";
 import { ROLES } from "@/lib/auth/permissions";
 import { withSystem, withUser } from "@/lib/db";
+import { addPerson } from "@/lib/company/create";
 import { env } from "@/lib/env";
 import { STEADY_STAGES } from "@/lib/ghl/mappers";
 import { METRIC_BY_ID } from "@/lib/metrics/definitions";
@@ -183,17 +184,10 @@ export async function inviteUser(_: ActionResult | null, form: FormData): Promis
     const v = inviteSchema.parse(Object.fromEntries(form));
     if (v.role === "owner" && !ctx.roles.includes("owner")) throw new AuthzError("Only an owner can invite another owner.");
     const locationId = v.scope === "location" ? ctx.location.id : null;
-    const existing = await withUser(ctx.userId, async (tx) => {
-      const [p] = await tx<{ id: string }[]>`select id from profiles where email = ${v.email}`;
-      if (p) {
-        await tx`insert into memberships (organization_id, location_id, profile_id, role) values (${ctx.organization.id}, ${locationId}, ${p.id}, ${v.role})`;
-      } else {
-        await tx`insert into invitations (organization_id, location_id, email, role, invited_by) values (${ctx.organization.id}, ${locationId}, ${v.email}, ${v.role}, ${ctx.userId})`;
-      }
-      await tx`select write_audit(${ctx.location.id}, 'users.invite', 'invitation', ${v.email}, null, ${tx.json({ role: v.role, scope: v.scope })}, ${await ip()})`;
-      return Boolean(p);
-    });
-    if (existing) return done("They already had an account, so the role was added directly.");
+    // Someone who already signs in to another company can't be seen by this one, so the lookup runs on the server.
+    const outcome = await withSystem((tx) => addPerson(tx, { organizationId: ctx.organization.id, locationId, email: v.email, role: v.role, invitedBy: ctx.userId }));
+    if (outcome === "already") throw new AuthzError("They already have that role here, or an invitation is waiting for them.");
+    await withUser(ctx.userId, async (tx) => tx`select write_audit(${ctx.location.id}, 'users.invite', 'invitation', ${v.email}, null, ${tx.json({ role: v.role, scope: v.scope })}, ${await ip()})`);
     return done(`Invitation saved. Ask them to open ${env().APP_URL}/login and enter this email to get their sign-in link.`);
   } catch (e) {
     return fail(e);

@@ -9,8 +9,14 @@ import { enqueue } from "@/lib/jobs/queue";
 import { logActivity } from "@/lib/integrations/status";
 import { z } from "zod";
 
-export async function startGhlConnect() {
+async function requireGhl() {
   const ctx = await requireAction("integrations.manage");
+  if (!ctx.company.features.gohighlevel) throw new Error("GoHighLevel is switched off for this company.");
+  return ctx;
+}
+
+export async function startGhlConnect() {
+  const ctx = await requireGhl();
   if (!env().GHL_CLIENT_ID || !env().GHL_CLIENT_SECRET) throw new Error("GoHighLevel app credentials are not configured.");
   const state = newState();
   await withSystem((tx) => tx`
@@ -21,7 +27,7 @@ export async function startGhlConnect() {
 
 /** Fallback for setup and testing: uses GHL_PRIVATE_INTEGRATION_TOKEN from the server environment. No webhooks arrive this way. */
 export async function connectWithPrivateToken(form: FormData) {
-  const ctx = await requireAction("integrations.manage");
+  const ctx = await requireGhl();
   if (!env().GHL_PRIVATE_INTEGRATION_TOKEN) throw new Error("GHL_PRIVATE_INTEGRATION_TOKEN is not set on the server.");
   const ghlLocationId = z.string().trim().regex(/^[A-Za-z0-9]{10,40}$/, "Enter the GoHighLevel location ID").parse(form.get("ghlLocationId"));
   const connId = await withSystem(async (tx) => {
@@ -44,7 +50,7 @@ export async function connectWithPrivateToken(form: FormData) {
 }
 
 export async function syncNow() {
-  const ctx = await requireAction("integrations.manage");
+  const ctx = await requireGhl();
   await enqueue("ghl.import", { entity: "users", cursor: null, mode: "reconcile" }, {
     locationId: ctx.location.id, idempotencyKey: `manual-sync:${ctx.location.id}:${Math.floor(Date.now() / 60_000)}`,
   });

@@ -12,7 +12,7 @@ import { verifyAnthropic } from "@/lib/ai/provider";
 import { recomputeLeadScores } from "@/lib/scoring/recompute";
 import { SCORE_FACTORS, sanitizeWeights } from "@/lib/scoring/lead-score";
 import { previewAutomation, runAutomations, type Preview } from "@/lib/automations/run";
-import { TEMPLATE_BY_ID, mergeConfig } from "@/lib/automations/templates";
+import { automationTemplate, mergeConfig } from "@/lib/automations/templates";
 import type { FollowUpKind } from "@/lib/followup/kinds";
 import type { DisplayMessage } from "@/lib/ai/history";
 
@@ -107,7 +107,7 @@ export async function testAnthropicConnection(): Promise<ActionResult> {
         values (${ctx.location.organizationId}, ${ctx.location.id}, ${ctx.userId}, 'integration.test', 'anthropic', ${tx.json({ ok: r.ok })})`;
     });
     revalidatePath("/integrations");
-    return r.ok ? { ok: true, message: `Connected. Steady AI is using ${r.model}.` } : { ok: false, error: r.error };
+    return r.ok ? { ok: true, message: `Connected. ${ctx.company.ai} is using ${r.model}.` } : { ok: false, error: r.error };
   } catch (e) {
     return fail(e);
   }
@@ -192,10 +192,10 @@ export async function updateAutomation(automationId: string, patch: z.input<type
     const p = automationPatch.parse(patch);
     await withUser(ctx.userId, async (tx) => {
       const [a] = await tx<{ template: FollowUpKind; enabled: boolean; mode: string; config: unknown; handled_in_ghl: boolean; location_id: string }[]>`
-        select template, enabled, mode, config, handled_in_ghl, location_id from automations where id = ${id} for update`;
+        select template, enabled, mode, config, handled_in_ghl, location_id from automations where id = ${id} and location_id = ${ctx.location.id} for update`;
       if (!a) throw new AuthzError("Automation not found.");
       const handled = p.handledInGhl ?? a.handled_in_ghl;
-      const config = p.config ? mergeConfig(a.template, p.config) : mergeConfig(a.template, a.config);
+      const config = p.config ? mergeConfig(a.template, p.config, ctx.company) : mergeConfig(a.template, a.config, ctx.company);
       if (config.action === "ghl_workflow") {
         if (!config.workflowId) throw new AuthzError("Choose the GoHighLevel workflow to add contacts to.");
         const [w] = await tx<{ status: string }[]>`select status from ghl_workflows where id = ${config.workflowId} and location_id = ${a.location_id} and removed_at is null`;
@@ -222,8 +222,8 @@ export async function previewAutomationAction(automationId: string): Promise<{ o
     const ctx = await requireAction("automations.manage");
     const id = z.string().uuid().parse(automationId);
     const items = await withUser(ctx.userId, async (tx) => {
-      const [a] = await tx<{ template: FollowUpKind; config: unknown }[]>`select template, config from automations where id = ${id}`;
-      if (!a || !TEMPLATE_BY_ID[a.template]) throw new AuthzError("Automation not found.");
+      const [a] = await tx<{ template: FollowUpKind; config: unknown }[]>`select template, config from automations where id = ${id} and location_id = ${ctx.location.id}`;
+      if (!a || !automationTemplate(a.template, ctx.company)) throw new AuthzError("Automation not found.");
       return previewAutomation(tx, ctx.location.id, a.template, a.config, ctx.location.timezone);
     });
     return { ok: true, items };

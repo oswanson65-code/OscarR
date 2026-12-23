@@ -22,7 +22,7 @@ import { addDeal, closeDeal, editDeal, reopenDeal, saveMember, savePipeline, set
 import { POST as leadHook } from "@/app/api/webhooks/leads/[key]/route";
 import { GET as metaCheck, POST as metaHook } from "@/app/api/webhooks/meta/route";
 import { GET as widget } from "@/app/w/[key]/route";
-import { admin, makeLocation, makeUser } from "../support/db";
+import { admin, makeLocation, makeUser, STEADY } from "../support/db";
 
 let loc: { orgId: string; locationId: string }, owner: string, rep: string, server: Server;
 const phone = () => `+1704${Math.floor(2e6 + Math.random() * 7e6)}`;
@@ -42,7 +42,7 @@ beforeAll(async () => {
   loc = await makeLocation("Own pipeline");
   owner = await makeUser("pipe-owner@test.local", loc.orgId, loc.locationId, "owner");
   rep = await makeUser("pipe-rep@test.local", loc.orgId, loc.locationId, "technician");
-  who.ctx = { userId: owner, location: { id: loc.locationId, organizationId: loc.orgId, timezone: "America/New_York", isDemo: false }, organization: { id: loc.orgId } };
+  who.ctx = { userId: owner, location: { id: loc.locationId, organizationId: loc.orgId, timezone: "America/New_York", isDemo: false }, organization: { id: loc.orgId }, company: { ...STEADY, id: loc.orgId } };
   server = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d)).on("end", () => {

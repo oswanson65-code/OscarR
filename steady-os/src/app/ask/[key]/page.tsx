@@ -12,7 +12,7 @@ export default async function AskPage({ params, searchParams }: { params: Promis
   if (!p) notFound();
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.slice(0, 1500) : "");
   return (
-    <PublicShell brand={p.brand}>
+    <PublicShell brand={p.brand} name={p.company} home={p.home}>
       <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em]">{p.title}</h1>
       <p className="mt-1 text-[15px] text-muted">Leave your question and we&apos;ll get back to you.</p>
       <AskForm formKey={key} page={one(q.u)} referrer={one(q.r)} />

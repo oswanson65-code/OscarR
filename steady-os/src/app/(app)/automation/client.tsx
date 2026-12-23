@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -36,6 +37,7 @@ const OUTCOME: Record<string, { label: string; tone: "success" | "info" | "neutr
 export type WorkflowOption = { id: string; name: string; status: string; playbook: string | null };
 
 export function AutomationCard({ a, history, workflows }: { a: A; history: H[]; workflows: WorkflowOption[] }) {
+  const { company } = useCompany();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [cfg, setCfg] = useState(a.config);
@@ -79,15 +81,15 @@ export function AutomationCard({ a, history, workflows }: { a: A; history: H[]; 
       {open && (
         <div className="mt-4 grid gap-4 border-t pt-4 lg:grid-cols-2">
           <div className="space-y-2">
-            <label className="flex items-center gap-2 text-[13px]">
+            {company.features.gohighlevel && <label className="flex items-center gap-2 text-[13px]">
               <input type="checkbox" checked={a.handledInGhl} disabled={pending} onChange={(e) => save({ handledInGhl: e.target.checked })} />
-              A GoHighLevel workflow already does this (stops Steady OS messages for it, to avoid duplicates; adding contacts to a workflow still works)
-            </label>
+              A GoHighLevel workflow already does this (stops {company.product} messages for it, to avoid duplicates; adding contacts to a workflow still works)
+            </label>}
             <div>
               <Label htmlFor={`a-${a.id}`}>Then</Label>
               <Select id={`a-${a.id}`} className="w-full" value={cfg.action} onChange={(e) => setCfg({ ...cfg, action: e.target.value as AutomationConfig["action"] })}>
-                <option value="message">Propose a message from Steady OS</option>
-                <option value="ghl_workflow">Add the contact to a GoHighLevel workflow</option>
+                <option value="message">Propose a message from {company.product}</option>
+                {company.features.gohighlevel && <option value="ghl_workflow">Add the contact to a GoHighLevel workflow</option>}
               </Select>
             </div>
             {cfg.action === "ghl_workflow" ? (
@@ -97,7 +99,7 @@ export function AutomationCard({ a, history, workflows }: { a: A; history: H[]; 
                   <option value="">Choose a workflow</option>
                   {workflows.map((w) => <option key={w.id} value={w.id}>{w.name}{w.status !== "published" ? ` (${w.status}, will not run until published)` : ""}</option>)}
                 </Select>
-                <p className="text-[11.5px] text-muted">GoHighLevel sends that workflow&apos;s messages. Steady OS skips anyone who opted out, revoked consent, is already in a workflow for the same playbook, or was added in the last 30 days.{workflows.length === 0 ? " No workflows synced yet: open Workflows and refresh." : ""}</p>
+                <p className="text-[11.5px] text-muted">GoHighLevel sends that workflow&apos;s messages. {company.product} skips anyone who opted out, revoked consent, is already in a workflow for the same playbook, or was added in the last 30 days.{workflows.length === 0 ? " No workflows synced yet: open Workflows and refresh." : ""}</p>
               </div>
             ) : <>
             <div>

@@ -9,6 +9,9 @@ The back office (`src/lib/backoffice`) runs the work after a sale: an estimate a
 job becomes an invoice, and service plans bill and book themselves. Customer reminders wait for approval by default
 (Settings, Back office). It runs inside the `actions.recompute` job, so it needs no extra setup.
 
+One install holds several companies (`src/lib/company`): each has its own customers, team, words, features and customer
+fields, kept apart by row-level security. See "Several companies" in [docs/setup.md](docs/setup.md).
+
 - Plan and roadmap: see the Steady OS plan doc linked in the pull request.
 - Setup and deployment: [docs/setup.md](docs/setup.md)
 - Stack: Next.js (App Router, TypeScript), Tailwind, Supabase Postgres with row-level security, GoHighLevel API v2, Anthropic API (Claude).

@@ -60,12 +60,12 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     <div>
       <PageHeader
         title="Leads"
-        description={status === "not_leads" ? "Contacts set aside: automated emails, teammates and anyone you marked. They stay in GoHighLevel." : `${rows.length} lead${rows.length === 1 ? "" : "s"} in the last ${days} days`}
+        description={status === "not_leads" ? `Contacts set aside: automated emails, teammates and anyone you marked.${ctx.company.features.gohighlevel ? " They stay in GoHighLevel." : ""}` : `${rows.length} lead${rows.length === 1 ? "" : "s"} in the last ${days} days`}
         actions={<div className="flex items-center gap-2"><RefreshScoresButton />{canEdit && <NewLeadButton key={sp.new ?? ""} startOpen={!!sp.new} />}</div>}
       />
       <LeadFilters status={status} days={days} q={q} source={source} sources={sources} />
       {rows.length === 0 ? (
-        <EmptyState title="No leads match these filters" body="New leads from GoHighLevel appear here automatically once the integration is connected." />
+        <EmptyState title="No leads match these filters" body={ctx.company.features.gohighlevel ? "New leads from GoHighLevel appear here automatically once the integration is connected." : "Add a lead with New lead, or let your website and booking page add them for you under Settings."} />
       ) : (
         <>
         <ul className="space-y-2.5 md:hidden">

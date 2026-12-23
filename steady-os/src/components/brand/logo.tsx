@@ -1,4 +1,5 @@
 import { useId } from "react";
+import type { Brand } from "@/lib/auth/context";
 import { cn } from "@/lib/ui/cn";
 
 /** App icon: a water drop on a blue tile, cut by one clean line. */
@@ -44,4 +45,9 @@ export function Logo({ className, size = "md" }: { className?: string; size?: "m
       <Wordmark size={size} />
     </span>
   );
+}
+
+/** Stands in for a company's logo until it has one: its first letter on its own colour. */
+export function Initial({ name, brand, className }: { name: string; brand: Partial<Brand> | null; className?: string }) {
+  return <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-[9px] text-[15px] font-semibold text-white", className)} style={{ background: brand?.primaryColor || "#0B2545" }}>{(name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase()}</span>;
 }

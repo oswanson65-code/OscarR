@@ -1,4 +1,5 @@
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/basic";
 import { economics, totals } from "@/lib/metrics/profit";
@@ -49,7 +50,7 @@ export default async function SourcesPage({ searchParams }: { searchParams: Prom
 
       <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
         <Stat label="Ad spend" value={sum.spend > 0 ? money(sum.spend) : "None entered"} />
-        <Stat label="Cost per booked water test" value={money(all.costPerTest)} hint={`${sum.booked} booked from ${sum.leads} leads`} />
+        <Stat label={say("Cost per booked water test", ctx.company)} value={money(all.costPerTest)} hint={`${sum.booked} booked from ${sum.leads} leads`} />
         <Stat label="Cost to win a customer" value={money(all.cac)} hint={`${sum.sold} system${sum.sold === 1 ? "" : "s"} sold`} />
         <Stat label={data.cost === null ? "Left after ad spend" : "Profit before overhead"} value={signed(all.profit)} hint={`${money(sum.revenue)} booked revenue`} danger={all.profit < 0} />
       </div>

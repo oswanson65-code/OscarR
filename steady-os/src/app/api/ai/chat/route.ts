@@ -1,6 +1,7 @@
 import { getAppContext } from "@/lib/auth/context";
 import { chatInput, friendlyError, runChat, type ChatEvent } from "@/lib/ai/chat";
 import { aiConfigured } from "@/lib/ai/provider";
+import { say } from "@/lib/company/profile";
 import { rateLimit } from "@/lib/rate-limit";
 
 // A turn with several lookups can take a while; Vercel stops the function after this many seconds.
@@ -13,8 +14,8 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   const ctx = await getAppContext();
   if (!ctx) return Response.json({ error: "Your session has ended. Sign in again." }, { status: 401 });
-  if (!ctx.permissions.has("ai.use")) return Response.json({ error: "Steady AI is not enabled for your role." }, { status: 403 });
-  if (!aiConfigured()) return Response.json({ error: "Steady AI is not set up yet. An owner needs to add the Anthropic API key (see Integrations)." }, { status: 503 });
+  if (!ctx.permissions.has("ai.use") || !ctx.company.features.ai) return Response.json({ error: `${ctx.company.ai} is not switched on for you.` }, { status: 403 });
+  if (!aiConfigured()) return Response.json({ error: `${ctx.company.ai} is not set up yet. An owner needs to add the Anthropic API key (see Integrations).` }, { status: 503 });
   if (!rateLimit(`ai:${ctx.userId}`, 30, 10 * 60_000)) return Response.json({ error: "Too many questions in a short time. Wait a few minutes." }, { status: 429 });
 
   const parsed = chatInput.safeParse(await req.json().catch(() => null));
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
         await runChat(ctx, parsed.data, emit, { signal: req.signal });
       } catch (e) {
         if (!req.signal.aborted) console.error("[steady-ai] chat failed", e);
-        emit({ type: "error", message: friendlyError(e) });
+        emit({ type: "error", message: say(friendlyError(e), ctx.company) });
       } finally {
         try { controller.close(); } catch { /* already closed */ }
       }
