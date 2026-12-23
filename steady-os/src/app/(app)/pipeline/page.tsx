@@ -2,6 +2,10 @@ import { requirePage } from "@/lib/auth/context";
 import { withUser } from "@/lib/db";
 import { Card, CardBody, EmptyState, PageHeader, Select } from "@/components/ui/basic";
 import { money } from "@/lib/server/format";
+import { team } from "@/lib/backoffice/queries";
+import { ownsPipeline } from "@/lib/own/pipeline";
+import { ago } from "@/lib/server/format";
+import { ClosedDeals, NewDealButton } from "./deals";
 import { Kanban, type Opp, type Stage } from "./kanban";
 import Link from "next/link";
 
@@ -19,7 +23,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
     const stages = await tx<Stage[]>`
       select id, name, position, steady_stage from pipeline_stages where pipeline_id = ${pipeline.id} order by position`;
     const opps = await tx<Opp[]>`
-      select o.id, o.name, o.stage_id, o.monetary_value::float as value, o.status, o.source, o.next_action, o.next_action_due,
+      select o.id, o.name, o.stage_id, o.monetary_value::float as value, o.status, o.source, o.next_action, o.next_action_due, o.assigned_ghl_user_id as owner_id,
         o.stage_entered_at, o.sync_state, o.contact_id, c.full_name, c.phone, c.email::text,
         u.name as owner_name, coalesce(ls.override_score, ls.score) as score,
         (select max(m.sent_at) from messages m where m.contact_id = o.contact_id) as last_message_at,
@@ -53,14 +57,18 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
       select lost_reason as reason, count(*)::int as n from opportunities
       where pipeline_id = ${pipeline.id} and status = 'lost' and updated_at > now() - interval '90 days'
       group by lost_reason order by n desc limit 5`;
-    return { pipelines, pipeline, stages, opps, conv, totals, lost };
+    const own = await ownsPipeline(tx, ctx.location.id);
+    const closed = own ? await tx<{ id: string; name: string; status: string; reason: string | null; value: number; at: Date }[]>`
+      select o.id, coalesce(c.full_name, o.name, 'Unnamed') as name, o.status, o.lost_reason as reason, o.monetary_value::float as value, coalesce(o.stage_entered_at, o.updated_at) as at from opportunities o left join contacts c on c.id = o.contact_id
+      where o.pipeline_id = ${pipeline.id} and o.status in ('won', 'lost') and o.updated_at > now() - interval '30 days' order by at desc limit 10` : [];
+    return { pipelines, pipeline, stages, opps, conv, totals, lost, own, closed, people: own ? await team(tx, ctx.location.id) : [] };
   });
 
   if (!data) {
     return (
       <div>
         <PageHeader title="Pipeline" />
-        <EmptyState title="No pipeline yet" body="Pipelines and stages come from GoHighLevel. Connect it on the Integrations page and they appear after the first sync."
+        <EmptyState title="No pipeline yet" body="Connect GoHighLevel on the Integrations page to copy its pipeline, or keep the pipeline in Steady CRM under Settings, Pipeline."
           action={ctx.permissions.has("integrations.manage") ? <Link className="text-sm text-primary hover:underline" href="/integrations">Open Integrations</Link> : undefined} />
       </div>
     );
@@ -73,13 +81,13 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
     <div>
       <PageHeader
         title="Pipeline"
-        description="Synced with GoHighLevel. Moving a card updates the opportunity there."
-        actions={data.pipelines.length > 1 ? (
+        description={data.own ? "Kept in Steady CRM. New leads show up here by themselves." : "Synced with GoHighLevel. Moving a card updates the opportunity there."}
+        actions={<div className="flex flex-wrap items-center gap-3">{data.pipelines.length > 1 && (
           <form>
             <Select name="p" defaultValue={data.pipeline.id} aria-label="Pipeline">{data.pipelines.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
             <button className="ml-2 text-[13px] text-primary">Show</button>
           </form>
-        ) : undefined}
+        )}{data.own && ctx.permissions.has("pipeline.edit") && <NewDealButton stages={data.stages.map(({ id, name }) => ({ id, name }))} people={data.people} />}</div>}
       />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Open opportunities" value={String(data.opps.length)} />
@@ -87,7 +95,8 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
         <Stat label="Won value, last 90 days (booked)" value={money(data.totals.won_value)} />
         <Stat label="Win rate, last 90 days" value={winRate === null ? "—" : `${Math.round(winRate * 100)}%`} hint={`${data.totals.won} won · ${data.totals.lost} lost`} />
       </div>
-      <Kanban stages={data.stages} opps={data.opps} conversion={data.conv} canEdit={ctx.permissions.has("pipeline.edit")} />
+      <Kanban stages={data.stages} opps={data.opps} conversion={data.conv} canEdit={ctx.permissions.has("pipeline.edit")} own={data.own} people={data.people} />
+      {data.closed.length > 0 && <ClosedDeals canEdit={ctx.permissions.has("pipeline.edit")} deals={data.closed.map((d) => ({ id: d.id, name: d.name, status: d.status, reason: d.reason, value: money(d.value), when: ago(d.at) }))} />}
       {data.lost.length > 0 && (
         <Card className="mt-5"><CardBody className="pt-4">
           <h2 className="mb-2 text-[14px] font-semibold">Lost reasons, last 90 days</h2>

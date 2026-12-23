@@ -8,6 +8,9 @@ import { runAutomations } from "@/lib/automations/run";
 import { GhlApiError, NotConnectedError } from "@/lib/ghl/client";
 import { withSystem } from "@/lib/db";
 import { runBackOffice } from "@/lib/backoffice/run";
+import { sendAlert } from "@/lib/own/alerts";
+import { ensureDeals } from "@/lib/own/pipeline";
+import { fetchMetaLead } from "@/lib/own/meta";
 import { runFollowups } from "@/lib/own/followups";
 import { SendError } from "@/lib/messaging/send";
 import { syncWorkflows } from "@/lib/workflows/sync";
@@ -26,11 +29,14 @@ export const handlers: Record<string, Handler> = {
   "ghl.workflows.sync": (j) => syncWorkflows(j.location_id!),
   "ghl.workflow.enroll": (j) => runEnrollment(String(j.payload.enrollmentId)),
   "ghl.workflow.remove": (j) => runRemoval(String(j.payload.enrollmentId)),
+  "own.alert": (j) => sendAlert(j.location_id!, String(j.payload.text)),
+  "meta.lead": (j) => fetchMetaLead(j.location_id!, j.payload as { leadId: string; formId: string | null; adId: string | null }),
   // Data changed: sort leads from everyone else, refresh lead scores (the action center uses them), then the action list, then automations.
   "actions.recompute": async (j) => {
     // Opt-outs and closed deals end workflow enrollments first, before anything new is proposed.
     await enforceEnrollmentStops(j.location_id!);
     await reclassifyContacts(j.location_id!);
+    await ensureDeals(j.location_id!);
     await recomputeLeadScores(j.location_id!);
     // Plans, bills and reminders come first so new work is on the list. If they fail, the list is still rebuilt before the error is reported.
     const backOffice = await runBackOffice(j.location_id!).then(() => runFollowups(j.location_id!)).then(() => null, (e: unknown) => e);
@@ -55,6 +61,8 @@ export async function runWorker({ budgetMs = 50_000, batch = 10 } = {}) {
         await complete(job.id);
         stats.succeeded++;
       } catch (e) {
+        // GoHighLevel was switched off after this change was queued: it stays here, and that is not a failure.
+        if (e instanceof NotConnectedError && await keepHere(job)) { await complete(job.id); stats.succeeded++; continue; }
         const msg = e instanceof Error ? e.message : String(e);
         // A missing connection or a 4xx other than rate limiting will not fix itself by retrying.
         const retryable = !(e instanceof NotConnectedError) && !((e instanceof GhlApiError || e instanceof SendError) && !e.retryable);
@@ -69,6 +77,18 @@ export async function runWorker({ budgetMs = 50_000, batch = 10 } = {}) {
     }
   }
   return stats;
+}
+
+/** True when GoHighLevel was disconnected on purpose, so a change meant for it has nowhere to go. An expired sign-in is still reported. */
+async function keepHere(job: JobRow): Promise<boolean> {
+  if (!job.type.startsWith("ghl.push.") || !job.location_id) return false;
+  return withSystem(async (tx) => {
+    const [c] = await tx<{ status: string }[]>`select status::text from integration_connections where location_id = ${job.location_id} and provider = 'gohighlevel'`;
+    if (c && c.status !== "disconnected") return false;
+    if (job.type === "ghl.push.opportunity") await tx`update opportunities set sync_state = 'local_only' where id = ${String(job.payload.opportunityId)}`;
+    if (job.type === "ghl.push.contact") await tx`update contacts set sync_state = 'local_only' where id = ${String(job.payload.contactId)}`;
+    return true;
+  });
 }
 
 /** One part of a sync failing for good (say, a missing permission) must not keep the parts after it from running. */
@@ -93,11 +113,13 @@ async function notifyFailure(job: JobRow, msg: string) {
     if (job.type === "ghl.push.contact") {
       await tx`update contacts set sync_state = 'push_failed' where id = ${String(job.payload.contactId)}`;
     }
+    const title = ({ "ghl.send.message": "A message did not send", "meta.lead": "A Facebook lead could not be read", "own.alert": "A text alert to your cell did not send" } as Record<string, string>)[job.type]
+      ?? (job.type.startsWith("ghl.") ? "A GoHighLevel sync step failed" : "Something in the background failed");
     // Tell the people who manage integrations for this location.
     await tx`
       insert into notifications (profile_id, location_id, kind, title, body, link)
-      select distinct m.profile_id, ${job.location_id}::uuid, 'sync_failure', ${job.type === "ghl.send.message" ? "A message did not send" : "A GoHighLevel sync step failed"},
-             ${`${job.type}: ${msg.slice(0, 300)}`}, '/integrations'
+      select distinct m.profile_id, ${job.location_id}::uuid, 'sync_failure', ${title},
+             ${job.type.startsWith("ghl.") ? `${job.type}: ${msg.slice(0, 300)}` : msg.slice(0, 300)}, ${job.type.startsWith("ghl.") ? "/integrations" : "/settings?tab=leads"}
       from memberships m join locations l on l.organization_id = m.organization_id
       join role_permissions rp on rp.role = m.role and rp.permission = 'integrations.manage'
       where l.id = ${job.location_id} and m.active and (m.location_id is null or m.location_id = l.id)`;

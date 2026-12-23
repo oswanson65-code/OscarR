@@ -3,7 +3,7 @@ import { withSystem, type Tx } from "@/lib/db";
 import { enqueue } from "@/lib/jobs/queue";
 import { readUnsubscribeToken } from "@/lib/own/unsubscribe";
 
-const connected = async (tx: Tx, locationId: string) =>
+export const connected = async (tx: Tx, locationId: string) =>
   (await tx`select 1 from integration_connections where location_id = ${locationId} and provider = 'gohighlevel' and status = 'connected'`).length > 0;
 
 export type Person = { firstName?: string | null; lastName?: string | null; phone: string | null; email?: string | null; address?: string | null; city?: string | null; postalCode?: string | null; concerns?: string | null; source: string };

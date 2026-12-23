@@ -1,9 +1,12 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { after } from "next/server";
 import { env } from "@/lib/env";
 import { internalSecrets } from "@/lib/secrets";
 
-let lastScheduled = 0;
+const inside = new AsyncLocalStorage<true>();
+let running: Promise<void> | null = null;
+let again = false;
 
 /**
  * Process queued jobs right after the current response is sent, so a reply, a pipeline move or a webhook takes
@@ -11,14 +14,28 @@ let lastScheduled = 0;
  * hand off to a fresh function invocation. This keeps sync moving on Vercel's free plan, where crons run daily.
  */
 export function scheduleDrain() {
-  const now = Date.now();
-  if (now - lastScheduled < 2_000) return; // several enqueues in one request share one drain
-  lastScheduled = now;
+  if (inside.getStore()) return; // queued by a job: the run that is going picks it up
   try {
-    after(() => drain().catch((e) => console.error("drain failed", e)));
+    after(() => drainShared().catch((e) => console.error("drain failed", e)));
   } catch {
     // Not inside a request (worker, scripts, tests): the caller's own loop or the cron picks the job up.
   }
+}
+
+/**
+ * Requests that end at the same time share one run. A request that ends while a run is going gets another pass after
+ * it, since that run may have looked at the queue too early to see its job.
+ */
+export function drainShared(run: () => Promise<void> = () => drain()): Promise<void> {
+  again = true;
+  running ??= inside.run(true, async () => {
+    try {
+      while (again) { again = false; await run(); }
+    } finally {
+      running = null;
+    }
+  });
+  return running;
 }
 
 export async function drain(budgetMs = 25_000) {

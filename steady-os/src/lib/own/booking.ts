@@ -2,6 +2,7 @@ import "server-only";
 import { withSystem, type Tx } from "@/lib/db";
 import { advanceDeal, FlowError, newToken, notifyTeam } from "@/lib/backoffice/flow";
 import { enqueueRecompute } from "@/lib/jobs/queue";
+import { alertOwner } from "@/lib/own/alerts";
 import { findOrCreateContact, type Person } from "@/lib/own/contacts";
 import { loadChannels, type ChannelSettings } from "@/lib/own/settings";
 import { localDay, openSlots, type Busy, type SlotDay } from "@/lib/own/slots";
@@ -72,6 +73,7 @@ export async function bookOnline(b: BookingInput, now = new Date()): Promise<{ t
     await advanceDeal(tx, l.id, contactId, "water_test_booked", null);
     const when = new Intl.DateTimeFormat("en-US", { timeZone: l.timezone, weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(b.startsAt);
     await notifyTeam(tx, l.id, "appointments.edit", "appointment", "New water test booked online", when, "/appointments");
+    await alertOwner(tx, l.id, "booking", `Water test booked: ${[b.firstName, b.lastName].filter(Boolean).join(" ")}, ${when}, ${[b.address, b.city].filter(Boolean).join(", ")}. ${b.phone ?? ""}`, now);
     return { token, locationId: l.id };
   });
   await enqueueRecompute(r.locationId);
@@ -92,6 +94,7 @@ export async function cancelVisit(token: string, now = new Date()) {
     if (!a) throw new FlowError("This visit can't be cancelled online any more. Please call us.");
     await tx`insert into audit_log (organization_id, location_id, actor_kind, action, entity, entity_id) select organization_id, id, 'system', 'appointment.cancel_online', 'appointment', ${a.id} from locations where id = ${a.location_id}`;
     await notifyTeam(tx, a.location_id, "appointments.edit", "appointment", "A customer cancelled their visit", localDay(a.starts_at, a.timezone), "/appointments");
+    await alertOwner(tx, a.location_id, "booking", `A water test was cancelled: ${new Intl.DateTimeFormat("en-US", { timeZone: a.timezone, weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(a.starts_at)}.`, now);
     return a.location_id;
   });
   await enqueueRecompute(loc);

@@ -10,6 +10,8 @@ import { requireAction, AuthzError } from "@/lib/auth/context";
 import { withSystem, withUser } from "@/lib/db";
 import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
 import { ensureConversation } from "@/lib/ghl/store";
+import { connected } from "@/lib/own/contacts";
+import { ownsPipeline } from "@/lib/own/pipeline";
 import { normalizePhone } from "@/lib/ghl/mappers";
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
@@ -42,6 +44,7 @@ export async function createLead(_: ActionResult | null, form: FormData): Promis
     const v = leadSchema.parse(Object.fromEntries(form));
     const phone = normalizePhone(v.phone || null);
     const email = v.email ? v.email.toLowerCase() : null;
+    const push = !ctx.location.isDemo && await withSystem((tx) => connected(tx, ctx.location.id));
     const id = await withUser(ctx.userId, async (tx) => {
       const [dupe] = await tx<{ id: string }[]>`
         select id from contacts where location_id = ${ctx.location.id}
@@ -50,7 +53,7 @@ export async function createLead(_: ActionResult | null, form: FormData): Promis
       const [c] = await tx<{ id: string }[]>`
         insert into contacts (organization_id, location_id, first_name, last_name, email, phone, postal_code, source, customer_concerns, sync_state, ghl_created_at)
         values (${ctx.location.organizationId}, ${ctx.location.id}, ${v.firstName}, ${v.lastName || null}, ${email}, ${phone},
-          ${v.postalCode || null}, ${v.source || "Manual entry"}, ${v.concerns || null}, ${ctx.location.isDemo ? "local_only" : "pending_push"}, now())
+          ${v.postalCode || null}, ${v.source || "Manual entry"}, ${v.concerns || null}, ${push ? "pending_push" : "local_only"}, now())
         returning id`;
       if (v.smsConsent) {
         await tx`insert into consent_records (contact_id, location_id, channel, status, method, recorded_by, evidence)
@@ -60,10 +63,10 @@ export async function createLead(_: ActionResult | null, form: FormData): Promis
       return { id: c.id };
     });
     if ("dupe" in id) return { ok: false, error: "A contact with that phone or email already exists. Open it from search instead." };
-    if (!ctx.location.isDemo) await enqueue("ghl.push.contact", { contactId: id.id }, { locationId: ctx.location.id, idempotencyKey: `push.contact:${id.id}` });
+    if (push) await enqueue("ghl.push.contact", { contactId: id.id }, { locationId: ctx.location.id, idempotencyKey: `push.contact:${id.id}` });
     await enqueueRecompute(ctx.location.id);
     revalidatePath("/leads");
-    return { ok: true, message: "Lead created" + (ctx.location.isDemo ? " (demo location, not sent to GoHighLevel)" : " and queued for GoHighLevel") };
+    return { ok: true, message: "Lead created" + (ctx.location.isDemo ? " (demo location, not sent to GoHighLevel)" : push ? " and queued for GoHighLevel" : "") };
   } catch (e) {
     return fail(e);
   }
@@ -174,7 +177,7 @@ export async function assignContact(contactId: string, ghlUserId: string | null)
         select assigned_ghl_user_id, ghl_id, location_id from contacts where id = ${id}`;
       if (!before) throw new AuthzError("Contact not found.");
       if (owner) {
-        const [u] = await tx`select 1 from ghl_users where location_id = ${before.location_id} and ghl_id = ${owner}`;
+        const [u] = await tx`select 1 from ghl_users where location_id = ${before.location_id} and ghl_id = ${owner} and active`;
         if (!u) throw new AuthzError("That team member is not in this location.");
       }
       await tx`update contacts set assigned_ghl_user_id = ${owner} where id = ${id}`;
@@ -218,17 +221,18 @@ export async function moveOpportunity(opportunityId: string, stageId: string): P
       if (!o) throw new AuthzError("Opportunity not found.");
       const [s] = await tx<{ pipeline_id: string; steady_stage: string | null }[]>`select pipeline_id, steady_stage from pipeline_stages where id = ${to} and location_id = ${o.location_id}`;
       if (!s) throw new AuthzError("That stage is not in this pipeline.");
-      if (o.stage_id === to) return { changed: false, ghl: !!o.ghl_id };
+      const ghl = !!o.ghl_id && !ctx.location.isDemo && !(await ownsPipeline(tx, o.location_id));
+      if (o.stage_id === to) return { changed: false, ghl };
       const status = s.steady_stage === "closed_won" ? "won" : s.steady_stage === "closed_lost" ? "lost" : "open";
       await tx`update opportunities set stage_id = ${to}, pipeline_id = ${s.pipeline_id}, status = ${status}, stage_entered_at = now(),
         won_at = case when ${status} = 'won' then coalesce(won_at, now()) else null end,
-        sync_state = ${o.ghl_id && !ctx.location.isDemo ? "pending_push" : "local_only"} where id = ${id}`;
+        lost_reason = case when ${status} = 'lost' then lost_reason end, sync_state = ${ghl ? "pending_push" : "local_only"} where id = ${id}`;
       await tx`insert into opportunity_stage_history (opportunity_id, location_id, from_stage_id, to_stage_id, from_status, to_status, changed_by, source)
         values (${id}, ${o.location_id}, ${o.stage_id}, ${to}, ${o.status}, ${status}, ${ctx.userId}, 'steady_os')`;
       await tx`select write_audit(${o.location_id}, 'opportunity.move', 'opportunity', ${id}, ${tx.json({ stageId: o.stage_id, status: o.status })}, ${tx.json({ stageId: to, status })}, ${await ip()})`;
-      return { changed: true, ghl: !!o.ghl_id };
+      return { changed: true, ghl };
     });
-    if (out.changed && out.ghl && !ctx.location.isDemo) {
+    if (out.changed && out.ghl) {
       await enqueue("ghl.push.opportunity", { opportunityId: id }, { locationId: ctx.location.id });
     }
     if (out.changed) await enqueueRecompute(ctx.location.id);

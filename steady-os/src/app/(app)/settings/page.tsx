@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requirePage } from "@/lib/auth/context";
-import { withUser } from "@/lib/db";
+import { withSystem, withUser } from "@/lib/db";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { STEADY_STAGES } from "@/lib/ghl/mappers";
 import { METRICS } from "@/lib/metrics/definitions";
@@ -13,6 +13,12 @@ import { team } from "@/lib/backoffice/queries";
 import { env } from "@/lib/env";
 import { loadChannels, resendReady, twilioReady } from "@/lib/own/settings";
 import { ChannelsForm } from "./channels-form";
+import { LeadsForm } from "./leads-form";
+import { PipelineEditor, PipelineHome } from "./pipeline-form";
+import { TeamList, type Member } from "./team-form";
+import { metaReady, metaVerifyToken } from "@/lib/own/meta";
+import { ownsPipeline } from "@/lib/own/pipeline";
+import { connected } from "@/lib/own/contacts";
 import { OfficeForm } from "./office-form";
 import { ScoringWeightsForm } from "./scoring-form";
 import { BrandForm, CalendarKindSelect, InviteForm, LocationForm, MainPipelineSelect, MembershipControls, RevokeInvite, StageSelect, TargetInput } from "./client";
@@ -23,7 +29,8 @@ const TABS = [
   ["general", "Brand and location"],
   ["office", "Back office"],
   ["channels", "Booking and messages"],
-  ["stages", "Pipeline stages"],
+  ["leads", "Website and Facebook"],
+  ["stages", "Pipeline"],
   ["calendars", "Calendars"],
   ["targets", "Targets"],
   ["scoring", "Lead scoring"],
@@ -47,12 +54,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       }
       case "office": return { kind: "office" as const, s: await loadSettings(tx, loc) };
       case "channels": return { kind: "channels" as const, s: await loadChannels(tx, loc), people: await team(tx, loc) };
+      case "leads": {
+        const [page] = await withSystem((sys) => sys<{ name: string; id: string; last: Date | null; error: string | null }[]>`select page_name as name, page_id as id, last_lead_at as last, last_error as error from meta_pages where location_id = ${loc}`);
+        return { kind: "leads" as const, s: await loadChannels(tx, loc), page: page ? { name: page.name, id: page.id, lastLead: page.last ? ago(page.last) : null, error: page.error } : null };
+      }
       case "stages": {
-        const stages = await tx<{ id: string; pipeline: string; name: string; steady_stage: string | null; opps: number }[]>`
-          select s.id, p.name as pipeline, s.name, s.steady_stage::text, (select count(*)::int from opportunities o where o.stage_id = s.id) as opps
+        const stages = await tx<{ id: string; pipeline: string; name: string; steady_stage: string | null; opps: number; pipeline_id: string; open: number }[]>`
+          select s.id, p.name as pipeline, s.name, s.steady_stage::text, (select count(*)::int from opportunities o where o.stage_id = s.id) as opps,
+            s.pipeline_id, (select count(*)::int from opportunities o where o.stage_id = s.id and o.status = 'open') as open
           from pipeline_stages s join pipelines p on p.id = s.pipeline_id where s.location_id = ${loc} order by p.name, s.position`;
         const pipelines = await tx<{ id: string; name: string; is_default: boolean }[]>`select id, name, is_default from pipelines where location_id = ${loc} order by name`;
-        return { kind: "stages" as const, stages, pipelines };
+        return { kind: "stages" as const, stages, pipelines, own: await ownsPipeline(tx, loc), ghl: await withSystem((sys) => connected(sys, loc)) };
       }
       case "calendars": {
         const cals = await tx<{ id: string; name: string; kind: string; appts: number }[]>`
@@ -70,7 +82,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         return { kind: "scoring" as const, weights: sanitizeWeights(cfg?.weights) };
       }
       default: {
-        if (!canUsers) return { kind: "users" as const, members: [], invites: [] };
+        if (!canUsers) return { kind: "users" as const, members: [], invites: [], people: [] };
+        const people = await tx<Member[]>`select ghl_id as id, coalesce(name, email::text, 'Team member') as name, coalesce(email::text, '') as email, active from ghl_users where location_id = ${loc} order by active desc, name`;
         const members = await tx<{ id: string; profile_id: string; email: string; full_name: string | null; role: Role; active: boolean; location: string | null }[]>`
           select m.id, m.profile_id, p.email::text, p.full_name, m.role, m.active, l.name as location
           from memberships m join profiles p on p.id = m.profile_id left join locations l on l.id = m.location_id
@@ -78,7 +91,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         const invites = await tx<{ id: string; email: string; role: Role; location: string | null; created_at: Date }[]>`
           select i.id, i.email::text, i.role, l.name as location, i.created_at from invitations i left join locations l on l.id = i.location_id
           where i.organization_id = ${ctx.organization.id} and i.accepted_at is null order by i.created_at desc`;
-        return { kind: "users" as const, members, invites };
+        return { kind: "users" as const, members, invites, people: [...people] };
       }
     }
   });
@@ -141,7 +154,26 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           suggestedSlug={ctx.organization.brand.displayName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) ?? ""} />
       )}
 
-      {data.kind === "stages" && (
+      {data.kind === "leads" && (
+        <LeadsForm s={data.s} appUrl={env().APP_URL.replace(/\/$/, "")} texting={data.s.smsVia === "twilio" && twilioReady()} meta={{ ready: metaReady(), verify: metaReady() ? metaVerifyToken() : "", page: data.page }} />
+      )}
+
+      {data.kind === "stages" && <div className="mb-4"><PipelineHome own={data.own} ghl={data.ghl} /></div>}
+      {data.kind === "stages" && data.own && (
+        <div className="space-y-4">
+          {data.pipelines.length > 1 && (
+            <label className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">Main pipeline</span>
+              <MainPipelineSelect value={data.pipelines.find((p) => p.is_default)?.id ?? ""} options={data.pipelines.map((p) => ({ v: p.id, l: p.name }))} />
+              <span className="text-muted">Opens first on the Pipeline page. New leads go here.</span></label>
+          )}
+          {[...data.pipelines].sort((a, b) => Number(b.is_default) - Number(a.is_default)).map((p) => {
+            const stages = data.stages.filter((s) => s.pipeline_id === p.id).map(({ id, name, steady_stage, open }) => ({ id, name, steady_stage, open }));
+            // The key starts the form over with what was saved, so new stages get their real ids.
+            return <PipelineEditor key={p.id + p.name + stages.map((s) => s.id + s.name + s.steady_stage).join()} pipeline={{ id: p.id, name: p.name }} stages={stages} meanings={STEADY_STAGES.map(([v, l]) => ({ v, l }))} />;
+          })}
+        </div>
+      )}
+      {data.kind === "stages" && !data.own && (
         data.stages.length === 0 ? <EmptyState title="No pipelines synced yet" body="Connect GoHighLevel under Integrations. Pipelines and stages appear here after the first sync." /> : (
           <Card>
             <CardBody className="text-sm text-muted">
@@ -211,7 +243,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <CardBody><InviteForm roles={Object.entries(ROLE_LABELS).map(([v, l]) => ({ v, l }))} isOwner={ctx.roles.includes("owner")} locationName={ctx.location.name} /></CardBody>
           </Card>
           <Card>
-            <CardHeader><CardTitle>Team</CardTitle></CardHeader>
+            <CardHeader><CardTitle>People who can sign in</CardTitle></CardHeader>
             <Table>
               <thead><tr><Th>Person</Th><Th>Scope</Th><Th>Role</Th><Th>Status</Th></tr></thead>
               <tbody>
@@ -226,6 +258,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </tbody>
             </Table>
           </Card>
+          <TeamList people={data.people} />
           {data.invites.length > 0 && (
             <Card>
               <CardHeader><CardTitle>Pending invitations</CardTitle></CardHeader>
