@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Plus, TriangleAlert } from "lucide-react";
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { Badge, Card, PageHeader } from "@/components/ui/basic";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
         <Button asChild variant="secondary" size="sm"><Link href={q(0)}>This week</Link></Button>
         <Button asChild variant="secondary" size="icon"><Link href={q(week + 1)} aria-label="Next week"><ChevronRight /></Link></Button>
         <TechFilter people={d.people} value={who} week={week} />
-        {ctx.permissions.has("appointments.view") && <Link href="/appointments" className="ml-auto text-[13px] font-medium text-primary hover:underline">Confirm water tests</Link>}
+        {ctx.permissions.has("appointments.view") && <Link href="/appointments" className="ml-auto text-[13px] font-medium text-primary hover:underline">{say("Confirm water tests", ctx.company)}</Link>}
       </div>
       {clashes > 0 && <p role="alert" className="mb-4 flex items-center gap-2 rounded-xl border border-danger/30 bg-danger/8 px-3.5 py-2 text-[13.5px]"><TriangleAlert className="size-4 text-danger" /> Someone is booked for two things at the same time. They are marked below.</p>}
       {d.waiting.length > 0 && (

@@ -1,4 +1,6 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
+import { visitKinds } from "@/lib/company/profile";
 import type { Tx } from "@/lib/db";
 import { JOB_STATUS, type JobStatus } from "@/lib/backoffice/types";
 import { displayName } from "@/lib/server/format";
@@ -14,13 +16,14 @@ const APPT: Record<string, [string, Tone]> = { confirmed: ["Confirmed", "success
 /** Jobs and GoHighLevel appointments from `from` (a local date) for a number of days, in time order. Row-level security decides what the user sees. */
 export async function agenda(tx: Tx, loc: string, tz: string, from: string, days: number, personId = ""): Promise<AgendaItem[]> {
   type Row = { id: string; job: boolean; day: string; starts_at: Date; ends_at: Date | null; title: string | null; status: string; address: string | null; person_id: string | null; person: string | null; contact_id: string | null; full_name: string | null; email: string | null; phone: string | null };
+  const kinds = visitKinds(await loadCompany(tx, loc));
   const rows = await tx<Row[]>`
     with b as (select (${from}::date)::timestamp at time zone ${tz} as f, (${from}::date + ${days}::int)::timestamp at time zone ${tz} as t),
     x as (
       select w.id, true as job, w.starts_at, w.ends_at, w.title, w.status, w.address, w.assigned_ghl_user_id as person_id, w.contact_id
       from work_orders w, b where w.location_id = ${loc} and w.status <> 'cancelled' and w.starts_at >= b.f and w.starts_at < b.t
       union all
-      select a.id, false, a.starts_at, a.ends_at, case a.kind when 'water_test' then 'Water test' when 'installation' then 'Installation' when 'service' then 'Service' else coalesce(a.title, 'Appointment') end,
+      select a.id, false, a.starts_at, a.ends_at, case a.kind when 'water_test' then ${kinds.water_test} when 'installation' then ${kinds.installation} when 'service' then 'Service' else coalesce(a.title, 'Appointment') end,
         a.status, a.address, a.assigned_ghl_user_id, a.contact_id
       from appointments a, b where a.location_id = ${loc} and a.status not in ('cancelled', 'invalid') and a.starts_at >= b.f and a.starts_at < b.t)
     select x.*, to_char(x.starts_at at time zone ${tz}, 'YYYY-MM-DD') as day, u.name as person, c.full_name, c.email::text, c.phone

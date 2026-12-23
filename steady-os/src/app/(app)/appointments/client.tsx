@@ -5,6 +5,8 @@ import { Input, Select } from "@/components/ui/basic";
 import { Dialog } from "@/components/ui/dialog";
 import { ContactPicker, Field } from "@/components/backoffice/fields";
 import { useRun } from "@/components/backoffice/use-run";
+import { useCompany } from "@/components/company";
+import { visitKinds } from "@/lib/company/profile";
 import type { ContactHit } from "@/lib/backoffice/mutations";
 import { saveVisit, setVisitStatus } from "@/lib/own/mutations";
 
@@ -17,13 +19,14 @@ export function VisitDialog({ visit, people, today }: { visit?: Visit; people: {
   const [v, setV] = useState(fresh);
   const [overlapOk, setOverlap] = useState(false);
   const { pending, run } = useRun();
+  const { company } = useCompany();
   const set = (k: "kind" | "day" | "time" | "minutes" | "address" | "person") => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setV(fresh); setOverlap(false); } }} title={visit ? "Change this visit" : "Book a visit"}
       trigger={visit ? <Button size="sm" variant="ghost">Change</Button> : <Button size="sm">Book a visit</Button>}>
       <form className="grid grid-cols-2 gap-3" onSubmit={(e) => { e.preventDefault(); run(() => saveVisit({ ...v, id: visit?.id ?? null, contactId: v.contact?.id ?? "", overlapOk }), () => setOpen(false)); }}>
         <div className="col-span-2 space-y-1"><span className="text-[13px] font-medium">Customer</span><ContactPicker value={v.contact} onChange={(contact) => setV({ ...v, contact })} /></div>
-        <Field label="Type">{(id) => <Select id={id} value={v.kind} onChange={set("kind")}><option value="water_test">Water test</option><option value="installation">Installation</option><option value="service">Service</option><option value="other">Other</option></Select>}</Field>
+        <Field label="Type">{(id) => <Select id={id} value={v.kind} onChange={set("kind")}>{Object.entries(visitKinds(company)).map(([k, l]) => <option key={k} value={k}>{k === "other" ? "Other" : l}</option>)}</Select>}</Field>
         <Field label="Who is going">{(id) => <Select id={id} value={v.person} onChange={set("person")}><option value="">Not decided</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}</Field>
         <Field label="Date" className="col-span-2">{(id) => <Input id={id} type="date" value={v.day} onChange={set("day")} required />}</Field>
         <Field label="Time">{(id) => <Input id={id} type="time" value={v.time} onChange={set("time")} required />}</Field>

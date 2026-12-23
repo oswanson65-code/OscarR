@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { Badge, Card, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/basic";
 import { ago, displayName } from "@/lib/server/format";
 import { APPROVAL_KINDS, type ApprovalKind } from "@/lib/ai/approvals";
-import { TEMPLATE_BY_ID } from "@/lib/automations/templates";
+import { automationTemplate } from "@/lib/automations/templates";
 import type { FollowUpKind } from "@/lib/followup/kinds";
 import { ApprovalCard, ApprovalTabs } from "./client";
 
@@ -43,12 +44,12 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
     <div>
       <PageHeader
         title="Approvals"
-        description="Messages and changes proposed by Steady AI or an automation. Nothing happens until someone approves it, and every guardrail (opt-out, consent, quiet hours, frequency) is checked again at that moment."
+        description={say("Messages and changes proposed by Steady AI or an automation. Nothing happens until someone approves it, and every guardrail (opt-out, consent, quiet hours, frequency) is checked again at that moment.", ctx.company)}
       />
       <ApprovalTabs tab={tab} />
       {rows.length === 0 ? (
         <EmptyState title={tab === "pending" ? "Nothing waiting for approval" : "No decisions yet"}
-          body={tab === "pending" ? "Ask Steady AI to draft follow-ups, or turn on an automation, and proposals will appear here." : undefined} />
+          body={tab === "pending" ? say("Ask Steady AI to draft follow-ups, or turn on an automation, and proposals will appear here.", ctx.company) : undefined} />
       ) : tab === "pending" ? (
         <ul className="space-y-3">
           {rows.map((r) => (
@@ -58,7 +59,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                 a={{
                   id: r.id, kind: r.kind, kindLabel: APPROVAL_KINDS[r.kind].label, title: r.title, summary: r.summary, payload: r.payload,
                   contact: r.contact_id ? { id: r.contact_id, name: displayName(r), optedOut: !!r.dnd } : null,
-                  source: r.source === "automation" ? `Automation: ${(r.automation && TEMPLATE_BY_ID[r.automation as FollowUpKind]?.name) || "follow-up"}` : `Steady AI${r.requester ? `, asked by ${r.requester}` : ""}`,
+                  source: r.source === "automation" ? `Automation: ${(r.automation && automationTemplate(r.automation as FollowUpKind, ctx.company)?.name) || "follow-up"}` : `${ctx.company.ai}${r.requester ? `, asked by ${r.requester}` : ""}`,
                   threadId: r.thread_id, created: ago(r.created_at),
                 }}
               />
@@ -78,7 +79,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                     {r.decision_note && <div className="text-[12px] text-muted">Note: {r.decision_note}</div>}
                     {r.error && <div className="text-[12px] text-danger">{r.error}</div>}
                   </Td>
-                  <Td className="text-[13px] text-muted">{r.source === "automation" ? "Automation" : "Steady AI"}</Td>
+                  <Td className="text-[13px] text-muted">{r.source === "automation" ? "Automation" : ctx.company.ai}</Td>
                   <Td><Badge tone={STATUS_TONE[r.status] ?? "neutral"}>{r.status === "executed" ? "Approved" : r.status[0].toUpperCase() + r.status.slice(1)}</Badge></Td>
                   <Td className="text-[13px]">{r.decider ?? "—"}</Td>
                   <Td className="text-[13px] text-muted">{ago(r.decided_at ?? r.created_at)}</Td>

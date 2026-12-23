@@ -1,4 +1,6 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
+import { say } from "@/lib/company/profile";
 import { withSystem, type Tx } from "@/lib/db";
 import type { SteadyStage } from "@/lib/ghl/mappers";
 
@@ -18,7 +20,8 @@ export async function mainPipeline(tx: Tx, locationId: string): Promise<string> 
   const [p] = await tx<{ id: string }[]>`select p.id from pipelines p where location_id = ${locationId} and exists (select 1 from pipeline_stages s where s.pipeline_id = p.id) order by is_default desc, name limit 1`;
   if (p) return p.id;
   const [n] = await tx<{ id: string }[]>`insert into pipelines (location_id, name, is_default, default_source) values (${locationId}, 'Sales', true, 'manual') returning id`;
-  for (const [i, [name, stage]] of STARTER.entries()) await tx`insert into pipeline_stages (pipeline_id, location_id, name, position, steady_stage) values (${n.id}, ${locationId}, ${name}, ${i}, ${stage})`;
+  const c = await loadCompany(tx, locationId);
+  for (const [i, [name, stage]] of STARTER.entries()) await tx`insert into pipeline_stages (pipeline_id, location_id, name, position, steady_stage) values (${n.id}, ${locationId}, ${say(name, c)}, ${i}, ${stage})`;
   return n.id;
 }
 

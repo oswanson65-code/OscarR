@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { followUpRecommendations } from "@/lib/followup/recommend";
 import { FOLLOW_UP_KINDS, type FollowUpKind } from "@/lib/followup/kinds";
@@ -17,7 +18,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const kind = sp.kind && sp.kind in FOLLOW_UP_KINDS ? (sp.kind as FollowUpKind) : null;
   const recs = await withUser(ctx.userId, (tx) => followUpRecommendations(tx, ctx.location.id, { kinds: kind ? [kind] : undefined }));
-  const ai = aiConfigured() && ctx.permissions.has("ai.use");
+  const ai = aiConfigured() && ctx.permissions.has("ai.use") && ctx.company.features.ai;
   const counts = recs.reduce<Record<string, number>>((m, r) => ((m[r.kind] = (m[r.kind] ?? 0) + 1), m), {});
 
   return (
@@ -27,9 +28,9 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
         description={`${recs.length} customer${recs.length === 1 ? "" : "s"} to follow up with, most urgent first. Opt-outs, consent, quiet hours and frequency limits are checked for every one.`}
         actions={ctx.permissions.has("automations.manage") ? <Button asChild variant="secondary" size="sm"><Link href="/automation">Automations</Link></Button> : undefined}
       />
-      <KindFilter kind={kind ?? ""} kinds={Object.entries(FOLLOW_UP_KINDS).map(([id, k]) => ({ id, label: k.label, count: counts[id] }))} />
+      <KindFilter kind={kind ?? ""} kinds={Object.entries(FOLLOW_UP_KINDS).map(([id, k]) => ({ id, label: say(k.label, ctx.company), count: counts[id] }))} />
       {recs.length === 0 ? (
-        <EmptyState title="Everyone is followed up" body="New leads, unconfirmed water tests, no-shows, unanswered outreach, open estimates and quiet old leads appear here when they need a touch." />
+        <EmptyState title="Everyone is followed up" body={say("New leads, unconfirmed water tests, no-shows, unanswered outreach, open estimates and quiet old leads appear here when they need a touch.", ctx.company)} />
       ) : (
         <Card>
           <Table>
@@ -37,12 +38,12 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
             <tbody>
               {recs.map((r) => {
                 const band = r.score !== null ? scoreBand(r.score) : null;
-                const prompt = `Draft a ${FOLLOW_UP_KINDS[r.kind].label.toLowerCase()} follow-up ${r.channel === "sms" ? "text" : "email"} for ${r.name} (contact id ${r.contactId}). Check their record first, then propose the message for approval.`;
+                const prompt = `Draft a ${say(FOLLOW_UP_KINDS[r.kind].label, ctx.company).toLowerCase()} follow-up ${r.channel === "sms" ? "text" : "email"} for ${r.name} (contact id ${r.contactId}). Check their record first, then propose the message for approval.`;
                 return (
                   <tr key={r.dedupe}>
                     <Td>
                       <Link href={r.href} className="font-medium text-primary hover:underline">{r.name}</Link>
-                      <div className="text-[12px] text-muted">{FOLLOW_UP_KINDS[r.kind].label}</div>
+                      <div className="text-[12px] text-muted">{say(FOLLOW_UP_KINDS[r.kind].label, ctx.company)}</div>
                     </Td>
                     <Td className="max-w-md text-[13px]">
                       {r.reason}
@@ -56,7 +57,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
                     </Td>
                     <Td className="text-right">
                       {ai && r.check.ok ? (
-                        <Button asChild size="sm" variant="secondary"><Link href={`/ai?prompt=${encodeURIComponent(prompt)}`}>Draft with Steady AI</Link></Button>
+                        <Button asChild size="sm" variant="secondary"><Link href={`/ai?prompt=${encodeURIComponent(prompt)}`}>Draft with {ctx.company.ai}</Link></Button>
                       ) : (
                         <Button asChild size="sm" variant="ghost"><Link href={r.href}>Open record</Link></Button>
                       )}

@@ -1,16 +1,25 @@
 import { after } from "next/server";
-import { requirePage } from "@/lib/auth/context";
+import { getAppContext, requirePage } from "@/lib/auth/context";
 import { CREATE, NAV } from "@/lib/nav/items";
+import type { Metadata } from "next";
+import { CompanyProvider } from "@/components/company";
+import { FEATURES, say } from "@/lib/company/profile";
 import { Shell } from "@/components/shell/shell";
 import { withUser } from "@/lib/db";
 import { freshenLocation } from "@/lib/jobs/freshen";
 import { aiConfigured } from "@/lib/ai/provider";
 
+export async function generateMetadata(): Promise<Metadata> {
+  const product = (await getAppContext())?.company.product ?? "Steady CRM";
+  return { title: { default: product, template: `%s · ${product}` } };
+}
+
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requirePage();
+  const closed = Object.entries(FEATURES).flatMap(([id, f]) => (f.href && !ctx.company.features[id as keyof typeof FEATURES] ? [f.href as string] : []));
   const nav = NAV.map((g) => ({
     label: g.label,
-    items: g.items.filter((i) => ctx.permissions.has(i.permission)),
+    items: g.items.filter((i) => (i.platform ? ctx.platformAdmin : ctx.permissions.has(i.permission)) && !closed.includes(i.href)).map((i) => ({ ...i, label: say(i.label, ctx.company), keywords: i.keywords && say(i.keywords, ctx.company) })),
   })).filter((g) => g.items.length > 0);
   const [c] = await withUser(ctx.userId, (tx) => tx<{ notices: number; today: number; inbox: number }[]>`
     select (select count(*) from notifications where read_at is null)::int as notices,
@@ -20,6 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   after(() => freshenLocation(ctx.location.id).catch((e) => console.error("refresh on visit failed", e)));
 
   return (
+    <CompanyProvider company={ctx.company}>
     <Shell
       nav={nav}
       create={CREATE.filter((c) => ctx.permissions.has(c.permission))}
@@ -29,7 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       brand={ctx.organization.brand}
       unread={c.notices}
       counts={{ "/actions": c.today, "/conversations": c.inbox }}
-      aiEnabled={ctx.permissions.has("ai.use") && aiConfigured()}
+      aiEnabled={ctx.permissions.has("ai.use") && ctx.company.features.ai && aiConfigured()}
     >
       {ctx.location.isDemo && (
         <div role="status" className="mb-5 flex items-start gap-2 rounded-2xl border border-warning/25 bg-warning/8 px-3.5 py-2 text-[12.5px] text-warning md:items-center md:rounded-full md:py-1.5">
@@ -39,5 +49,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       )}
       {children}
     </Shell>
+    </CompanyProvider>
   );
 }

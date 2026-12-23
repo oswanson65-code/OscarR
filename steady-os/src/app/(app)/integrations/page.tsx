@@ -1,4 +1,5 @@
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { env } from "@/lib/env";
 import { GHL_SCOPES } from "@/lib/ghl/config";
@@ -80,9 +81,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   return (
     <div className="space-y-5">
       <PageHeader title="Integrations" description={`Connections for ${ctx.location.name}. A connector shows Connected only after a real credential has been stored.`} />
-      {ghl && <div role="status" className="rounded-md border bg-surface px-3 py-2 text-[13px]">{MESSAGES[ghl] ?? ghl}</div>}
+      {ghl && <div role="status" className="rounded-md border bg-surface px-3 py-2 text-[13px]">{MESSAGES[ghl] ? say(MESSAGES[ghl], ctx.company) : ghl}</div>}
 
-      <Card>
+      {ctx.company.features.gohighlevel && <Card>
         <CardHeader>
           <div>
             <CardTitle>GoHighLevel</CardTitle>
@@ -92,7 +93,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         </CardHeader>
         <CardBody className="grid gap-5 md:grid-cols-2">
           <dl className="grid grid-cols-[140px_1fr] gap-y-1.5 text-[13px]">
-            <dt className="text-muted">Sync direction</dt><dd>Two-way: GoHighLevel → Steady CRM by webhook and nightly reconciliation; pipeline moves, new leads and replies → GoHighLevel</dd>
+            <dt className="text-muted">Sync direction</dt><dd>Two-way: GoHighLevel → {ctx.company.product} by webhook and nightly reconciliation; pipeline moves, new leads and replies → GoHighLevel</dd>
             <dt className="text-muted">Auth method</dt><dd>{data.conn?.auth_type === "private_token" ? "Private integration token (no webhooks)" : data.conn ? "OAuth marketplace app" : "—"}</dd>
             <dt className="text-muted">GHL location ID</dt><dd className="font-mono text-[12px]">{data.conn?.external_account_id ?? "—"}</dd>
             <dt className="text-muted">Last successful sync</dt><dd>{data.conn?.last_success_at ? `${formatDistanceToNow(data.conn.last_success_at)} ago` : "Never"}</dd>
@@ -151,13 +152,13 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             </div>
           </div>
         )}
-      </Card>
+      </Card>}
 
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>Anthropic (Steady AI)</CardTitle>
-            <p className="text-[12.5px] text-muted">The AI model behind Steady AI. The API key lives only in Vercel&apos;s environment variables, never in the database.</p>
+            <CardTitle>Anthropic ({ctx.company.ai})</CardTitle>
+            <p className="text-[12.5px] text-muted">The AI model behind {ctx.company.ai}. The API key lives only in Vercel&apos;s environment variables, never in the database.</p>
           </div>
           <Badge tone={!aiConfigured() ? "neutral" : data.ai?.status === "error" ? "danger" : data.ai?.status === "connected" ? "success" : "info"}>
             {!aiConfigured() ? "Needs API key" : data.ai?.status === "error" ? "Error" : data.ai?.status === "connected" ? "Connected" : "Key added, not tested"}
@@ -179,7 +180,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             ) : (
               <p className="text-muted">
                 Add <span className="font-mono text-[12px]">ANTHROPIC_API_KEY</span> in Vercel (Project → Settings → Environment Variables, Production), then redeploy.
-                Steady AI stays hidden until the key is there.
+                {ctx.company.ai} stays hidden until the key is there.
               </p>
             )}
           </div>
@@ -189,14 +190,14 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       <div>
         <h2 className="mb-2 text-sm font-semibold">Planned connectors</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {PLANNED.map((p) => (
+          {PLANNED.filter((p) => ctx.company.template === "water_treatment" || p.name !== "American Water Warehouse").map((p) => (
             <Card key={p.name}>
               <CardBody className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[13px] font-medium">{p.name}</span>
                   <Badge>Unavailable · Phase {p.phase}</Badge>
                 </div>
-                <p className="text-[12.5px] text-muted">{p.what}</p>
+                <p className="text-[12.5px] text-muted">{ctx.company.features.gohighlevel ? p.what : p.what.replace(", if needed beyond GoHighLevel", "")}</p>
               </CardBody>
             </Card>
           ))}

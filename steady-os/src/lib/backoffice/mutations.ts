@@ -13,11 +13,11 @@ import { audit, fail, refresh, visitor, type Result } from "@/lib/backoffice/act
 import { loadReach } from "@/lib/followup/recommend";
 import { fillTemplate } from "@/lib/followup/compliance";
 import {
-  acceptEstimate, advanceDeal, completeJob, createJobFromEstimate, declineEstimate, FlowError, insertInvoice, invoiceJob, localToday, newChecklist, newToken, nextNumber, publicUrl, recordPayment,
+  acceptEstimate, advanceDeal, completeJob, createJobFromEstimate, declineEstimate, FlowError, insertInvoice, invoiceJob, localToday, newToken, nextNumber, publicUrl, recordPayment,
 } from "@/lib/backoffice/flow";
 import { queueMessage } from "@/lib/backoffice/run";
 import { loadSettings } from "@/lib/backoffice/settings";
-import { CATEGORIES, JOB_KINDS, leadOption, lineSchema, MESSAGE_KINDS, nextOccurrence, optionSchema, PAYMENT_METHODS, totals, usd, type Line } from "@/lib/backoffice/types";
+import { CATEGORIES, JOB_KINDS, leadOption, lineSchema, MESSAGE_KINDS, nextOccurrence, newChecklist, optionSchema, PAYMENT_METHODS, totals, usd, type Line } from "@/lib/backoffice/types";
 
 const uuid = z.string().uuid();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date");
@@ -190,7 +190,7 @@ export async function saveJob(input: z.input<typeof jobSchema>): Promise<Result>
           insert into work_orders (location_id, number, contact_id, kind, title, status, starts_at, ends_at, assigned_ghl_user_id, address, must_read, notes, checklist, lines, discount, tax_rate, total, created_by)
           values (${ctx.location.id}, ${await nextNumber(tx, ctx.location.id, "job")}, ${v.contactId}, ${v.kind}, ${v.title}, ${t.start ? "scheduled" : "unscheduled"}, ${t.start}, ${t.start ? t.stop : null}, ${v.assignee},
             coalesce(nullif(${v.address}, ''), (select nullif(concat_ws(', ', address1, city, state, postal_code), '') from contacts where id = ${v.contactId})),
-            ${v.mustRead}, ${v.notes}, ${tx.json(newChecklist(v.kind))}, ${tx.json(seesPrices ? v.lines : [])}, ${seesPrices ? v.discount : 0}, ${taxRate}, ${seesPrices ? totals(v.lines, v.discount, taxRate).total : 0}, ${ctx.userId}) returning id`;
+            ${v.mustRead}, ${v.notes}, ${tx.json(newChecklist(v.kind, ctx.company.template))}, ${tx.json(seesPrices ? v.lines : [])}, ${seesPrices ? v.discount : 0}, ${taxRate}, ${seesPrices ? totals(v.lines, v.discount, taxRate).total : 0}, ${ctx.userId}) returning id`;
       }
       await audit(tx, ctx, v.id ? "job.update" : "job.create", "work_order", id!, { title: v.title, startsAt: t.start });
       // Double booking is allowed (two-person jobs happen), but never silently.

@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { requirePage } from "@/lib/auth/context";
+import { requireFeature, requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { Badge, Card, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/basic";
 import { TOOL_LABELS } from "@/lib/ai/chat";
 
-export const metadata = { title: "Steady AI activity" };
+export const generateMetadata = async () => ({ title: say("Steady AI activity", (await requirePage()).company) });
 
 type Row = {
   id: string; created_at: Date; tool_name: string; status: string; result_summary: string | null; record_count: number | null;
@@ -21,6 +22,7 @@ const STATUS_LABEL: Record<string, string> = {
 /** Every tool Steady AI ran, for review. Managers with audit access see the whole location; everyone else sees their own. */
 export default async function AiActivityPage() {
   const ctx = await requirePage("ai.use");
+  requireFeature(ctx, "ai");
   const rows = await withUser(ctx.userId, (tx) => tx<Row[]>`
     select c.id::text, c.created_at, c.tool_name, c.status, c.result_summary, c.record_count, c.duration_ms,
       c.thread_id, c.approval_id, coalesce(p.full_name, p.email) as user_name, c.profile_id = ${ctx.userId} as own
@@ -32,14 +34,14 @@ export default async function AiActivityPage() {
   return (
     <div>
       <PageHeader
-        title="Steady AI activity"
+        title={say("Steady AI activity", ctx.company)}
         description={seesAll
-          ? "Every lookup and proposal Steady AI made at this location, newest first. Proposals only take effect once someone approves them."
-          : "Every lookup and proposal Steady AI made for you, newest first."}
-        actions={<Link href="/ai" className="text-[13px] text-primary hover:underline">Back to Steady AI</Link>}
+          ? say("Every lookup and proposal Steady AI made at this location, newest first. Proposals only take effect once someone approves them.", ctx.company)
+          : say("Every lookup and proposal Steady AI made for you, newest first.", ctx.company)}
+        actions={<Link href="/ai" className="text-[13px] text-primary hover:underline">Back to {ctx.company.ai}</Link>}
       />
       {rows.length === 0 ? (
-        <EmptyState title="No activity yet" body="When you ask Steady AI a question, each record lookup it makes shows up here." />
+        <EmptyState title="No activity yet" body={say("When you ask Steady AI a question, each record lookup it makes shows up here.", ctx.company)} />
       ) : (
         <Card className="overflow-x-auto">
           <Table>

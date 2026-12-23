@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -36,6 +37,7 @@ export function Chat({
 }: {
   threadId: string | null; initial: DisplayMessage[]; compact?: boolean; page?: string; initialPrompt?: string; onThread?: (id: string, title: string) => void;
 }) {
+  const { company, t } = useCompany();
   const router = useRouter();
   const [threadId, setThreadId] = useState(initialThreadId);
   const [messages, setMessages] = useState<DisplayMessage[]>(initial);
@@ -72,8 +74,8 @@ export function Chat({
         body: JSON.stringify({ threadId: current, message: q, page: page ?? (typeof window !== "undefined" ? window.location.pathname : null) }),
       });
       if (!res.ok || !res.body) {
-        const err = await res.json().catch(() => ({ error: "Steady AI is unavailable right now." }));
-        update((m) => ({ ...m, role: "notice", text: err.error ?? "Steady AI is unavailable right now." }));
+        const err = await res.json().catch(() => ({ error: t("Steady AI is unavailable right now.") }));
+        update((m) => ({ ...m, role: "notice", text: err.error ?? t("Steady AI is unavailable right now.") }));
         return;
       }
       const reader = res.body.getReader();
@@ -131,9 +133,9 @@ export function Chat({
         {messages.length === 0 && (
           <div className={cn("mx-auto max-w-xl pt-8 text-center", compact && "pt-4")}>
             <Sparkles className="mx-auto size-6 text-primary" aria-hidden />
-            <h2 className="mt-2 text-lg font-semibold">Ask Steady AI</h2>
+            <h2 className="mt-2 text-lg font-semibold">Ask {company.ai}</h2>
             <p className="mt-1 text-sm text-muted">
-              Answers come from your live Steady CRM data with links to the records behind them. Steady AI never sends a message or changes a record without your approval.
+              Answers come from your live {company.product} data with links to the records behind them. {company.ai} never sends a message or changes a record without your approval.
             </p>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
               {STARTERS.slice(0, compact ? 4 : 6).map((s) => (
@@ -158,7 +160,7 @@ export function Chat({
           rows={compact ? 2 : 3}
           maxLength={8000}
           className="block w-full resize-none rounded-lg bg-transparent px-3 py-2.5 pr-12 text-sm outline-none placeholder:text-muted"
-          aria-label="Message Steady AI"
+          aria-label={t("Message Steady AI")}
         />
         <div className="absolute bottom-2 right-2">
           {busy ? (
@@ -168,7 +170,7 @@ export function Chat({
           )}
         </div>
       </form>
-      <p className="mt-1.5 text-[11.5px] text-muted">Steady AI can be wrong. Check figures with the linked records before acting on them.</p>
+      <p className="mt-1.5 text-[11.5px] text-muted">{company.ai} can be wrong. Check figures with the linked records before acting on them.</p>
     </div>
   );
 }

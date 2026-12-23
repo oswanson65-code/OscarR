@@ -4,6 +4,9 @@ import type { Tx } from "@/lib/db";
 import type { AppContext } from "@/lib/auth/context";
 import type { Permission } from "@/lib/auth/permissions";
 import { METRICS, METRIC_BY_ID, formatMetric } from "@/lib/metrics/definitions";
+import { showValue } from "@/lib/company/fields";
+import { loadFields } from "@/lib/company/load";
+import { say, sayAll, type Company } from "@/lib/company/profile";
 import { economics } from "@/lib/metrics/profit";
 import { leadSources } from "@/lib/metrics/sources";
 import { COMPUTE, previousRange } from "@/lib/metrics/registry";
@@ -181,13 +184,14 @@ const tools: AiTool[] = [
     permissions: ["leads.view", "customers.view"],
     kind: "read",
     schema: z.object({ contact_id: z.string().uuid() }),
-    async run(i, { tx }) {
+    async run(i, { tx, ctx }) {
       const [c] = await tx<Any[]>`
         select c.*, c.email::text as email, gu.name as owner, ls.score, ls.factors, ls.override_score, ls.override_reason
         from contacts c left join lead_scores ls on ls.contact_id = c.id
         left join ghl_users gu on gu.location_id = c.location_id and gu.ghl_id = c.assigned_ghl_user_id
-        where c.id = ${i.contact_id}`;
+        where c.id = ${i.contact_id} and c.location_id = ${ctx.location.id}`;
       if (!c) return { data: { error: "Contact not found or not visible to you." }, summary: "Contact not found" };
+      const fields = await loadFields(tx, ctx.organization.id);
       const [opps, appts, msgs, notes] = await Promise.all([
         tx<Any[]>`select o.id, o.name, o.status, o.monetary_value::float as value, s.name as stage, o.stage_entered_at, o.next_action, o.next_action_due
           from opportunities o left join pipeline_stages s on s.id = o.stage_id where o.contact_id = ${c.id} order by o.created_at desc limit 10`,
@@ -201,6 +205,7 @@ const tools: AiTool[] = [
           id: c.id, name: name(c), first_name: c.first_name, phone: c.phone, email: c.email, city: c.city, postal_code: c.postal_code,
           source: c.source, lifecycle: c.lifecycle, owner: c.owner ?? "Unassigned", created_at: iso(c.ghl_created_at ?? c.created_at),
           customer_concerns_untrusted: c.customer_concerns,
+          ...(fields.length ? { company_fields_untrusted: Object.fromEntries(fields.filter((f) => c.custom[f.id] !== undefined).map((f) => [f.label, showValue(f, c.custom[f.id])])) } : {}),
           lead_score: c.override_score ?? c.score ?? null,
           lead_score_reasons: c.factors ?? [], score_override_reason: c.override_reason ?? null,
           messaging: { opted_out: c.dnd, consent: reach.consent, sms: canMessage(reach, "sms"), email: canMessage(reach, "email") },
@@ -334,7 +339,7 @@ const tools: AiTool[] = [
       const recs = await followUpRecommendations(tx, ctx.location.id, { kinds: i.kinds, limit: i.limit });
       return {
         data: recs.map((r) => ({
-          contact_id: r.contactId, name: r.name, type: FOLLOW_UP_KINDS[r.kind].label, why: r.reason, lead_score: r.score, value: r.value,
+          contact_id: r.contactId, name: r.name, type: say(FOLLOW_UP_KINDS[r.kind].label, ctx.company), why: r.reason, lead_score: r.score, value: r.value,
           channel: r.channel, can_message_now: r.check.ok, blocked_reason: r.check.ok ? null : r.check.reason, quiet_hours_now: r.quietHoursNow,
           appointment_at: iso(r.appointmentAt), last_message_from_customer_untrusted: r.lastInboundUntrusted, href: r.href,
         })),
@@ -417,7 +422,7 @@ const tools: AiTool[] = [
       reason: z.string().trim().max(300).describe("Why this message, shown to the approver"),
     }),
     async run(i, { tx, ctx, threadId }) {
-      const [c] = await tx<Any[]>`select id, full_name, email::text, phone from contacts where id = ${i.contact_id}`;
+      const [c] = await tx<Any[]>`select id, full_name, email::text, phone from contacts where id = ${i.contact_id} and location_id = ${ctx.location.id}`;
       if (!c) return { data: { error: "Contact not found or not visible to you." }, summary: "Contact not found" };
       const reach = (await loadReach(tx, [c.id])).get(c.id)!;
       const check = canMessage(reach, i.channel);
@@ -442,7 +447,7 @@ const tools: AiTool[] = [
     }),
     async run(i, { tx, ctx, threadId }) {
       const [o] = await tx<Any[]>`select o.id, o.pipeline_id, o.contact_id, c.full_name, c.email::text, c.phone, o.name
-        from opportunities o left join contacts c on c.id = o.contact_id where o.id = ${i.opportunity_id}`;
+        from opportunities o left join contacts c on c.id = o.contact_id where o.id = ${i.opportunity_id} and o.location_id = ${ctx.location.id}`;
       if (!o) return { data: { error: "Opportunity not found or not visible to you." }, summary: "Opportunity not found" };
       const [s] = await tx<Any[]>`select id, name from pipeline_stages where pipeline_id = ${o.pipeline_id} and steady_stage = ${i.stage} order by position limit 1`;
       if (!s) return { data: { error: `This opportunity's pipeline has no stage mapped to ${i.stage}. Stage mapping is in Settings.` }, summary: "No matching stage" };
@@ -461,7 +466,7 @@ const tools: AiTool[] = [
     kind: "propose",
     schema: z.object({ contact_id: z.string().uuid(), body: z.string().trim().min(1).max(4000) }),
     async run(i, { tx, ctx, threadId }) {
-      const [c] = await tx<Any[]>`select id, full_name, email::text, phone from contacts where id = ${i.contact_id}`;
+      const [c] = await tx<Any[]>`select id, full_name, email::text, phone from contacts where id = ${i.contact_id} and location_id = ${ctx.location.id}`;
       if (!c) return { data: { error: "Contact not found or not visible to you." }, summary: "Contact not found" };
       const approvalId = await createApproval(tx, ctx, {
         kind: "add_note", source: "steady_ai", threadId, contactId: c.id, title: `Add a note to ${name(c)}`, payload: { contactId: c.id, body: i.body },
@@ -482,7 +487,7 @@ const tools: AiTool[] = [
     }),
     async run(i, { tx, ctx, threadId }) {
       if (i.contact_id) {
-        const [c] = await tx`select 1 from contacts where id = ${i.contact_id}`;
+        const [c] = await tx`select 1 from contacts where id = ${i.contact_id} and location_id = ${ctx.location.id}`;
         if (!c) return { data: { error: "Contact not found or not visible to you." }, summary: "Contact not found" };
       }
       const approvalId = await createApproval(tx, ctx, {
@@ -531,7 +536,7 @@ const tools: AiTool[] = [
       reason: z.string().trim().max(300).describe("Why this workflow for this customer, shown to the approver"),
     }),
     async run(i, { tx, ctx, threadId }) {
-      const [c] = await tx<Any[]>`select id, full_name, email::text, phone from contacts where id = ${i.contact_id}`;
+      const [c] = await tx<Any[]>`select id, full_name, email::text, phone from contacts where id = ${i.contact_id} and location_id = ${ctx.location.id}`;
       if (!c) return { data: { error: "Contact not found or not visible to you." }, summary: "Contact not found" };
       const check = await checkEnrollment(tx, c.id, i.workflow_id);
       if (!check.ok) return { data: { not_queued: true, reason: check.reason }, summary: `Not queued: ${check.reason}` };
@@ -554,10 +559,10 @@ export function toolsFor(permissions: Set<Permission>) {
 }
 
 /** Anthropic tool definitions from the Zod schemas. The list order is fixed, which keeps the prompt cache stable. */
-export function toolDefinitions(list: AiTool[]) {
+export function toolDefinitions(list: AiTool[], c: Company) {
   return list.map((t) => {
     const schema = z.toJSONSchema(t.schema, { io: "input" }) as Record<string, unknown>;
     delete schema.$schema;
-    return { name: t.name, description: t.description, input_schema: schema as { type: "object"; [k: string]: unknown } };
+    return { name: t.name, description: say(t.description, c), input_schema: sayAll(schema, c) as { type: "object"; [k: string]: unknown } };
   });
 }

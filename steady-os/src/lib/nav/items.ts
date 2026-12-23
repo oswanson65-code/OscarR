@@ -6,6 +6,8 @@ export type NavItem = {
   icon: string; // lucide icon name, resolved in the sidebar
   permission: Permission;
   keywords?: string;
+  /** Only for whoever runs the platform, whatever their role in this company. */
+  platform?: boolean;
 };
 export type NavGroup = { label: string; items: NavItem[] };
 
@@ -55,6 +57,7 @@ export const NAV: NavGroup[] = [
     items: [
       { label: "Integrations", href: "/integrations", icon: "Plug", permission: "integrations.manage", keywords: "gohighlevel ghl connect" },
       { label: "Settings", href: "/settings", icon: "Settings", permission: "settings.manage", keywords: "brand users roles targets stages tax messages back office" },
+      { label: "Companies", href: "/companies", icon: "Building2", permission: "settings.manage", platform: true, keywords: "add company switch features platform" },
     ],
   },
 ];

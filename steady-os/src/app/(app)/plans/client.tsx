@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Plus } from "lucide-react";
@@ -14,12 +15,13 @@ import type { Person } from "@/lib/backoffice/queries";
 const EVERY = [[1, "Every month"], [2, "Every 2 months"], [3, "Every 3 months"], [6, "Every 6 months"], [12, "Every year"]] as const;
 
 export function NewPlanButton({ contact, people, today, startOpen }: { contact: ContactHit | null; people: Person[]; today: string; startOpen: boolean }) {
+  const { company } = useCompany();
   const router = useRouter();
   const [open, setOpenState] = useState(startOpen);
   // Opened from a link: closing clears the link, so the Create button can open it again.
   const setOpen = (o: boolean) => { setOpenState(o); if (!o && startOpen) router.replace("/plans"); };
   const [c, setC] = useState(contact);
-  const [v, setV] = useState({ name: "Water care plan", visitTitle: "Filter and softener service", price: "", taxable: false, billEvery: "1", visitEvery: "6", startOn: today, visitTime: "", assignee: null as string | null });
+  const [v, setV] = useState({ name: company.profile.planName, visitTitle: company.profile.planVisit, price: "", taxable: false, billEvery: "1", visitEvery: "6", startOn: today, visitTime: "", assignee: null as string | null });
   const { pending, run } = useRun();
   const on = (k: "name" | "visitTitle" | "price" | "billEvery" | "visitEvery" | "startOn" | "visitTime") => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
   return (

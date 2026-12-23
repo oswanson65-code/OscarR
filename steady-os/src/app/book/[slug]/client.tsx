@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/toast";
 import { Field } from "@/components/backoffice/fields";
 import { useRun } from "@/components/backoffice/use-run";
-import { TEXT_CONSENT } from "@/lib/own/consent";
 import { bookPublicVisit } from "@/lib/own/mutations";
 import type { SlotDay } from "@/lib/own/slots";
 import { cn } from "@/lib/ui/cn";
@@ -14,7 +13,7 @@ const EMPTY = { firstName: "", lastName: "", phone: "", email: "", address: "", 
 const chip = "cursor-pointer rounded-xl border bg-surface px-3 py-2.5 text-center text-[14px] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
 const on = "border-primary bg-primary-soft font-medium ring-1 ring-primary";
 
-export function BookingForm({ slug, days, timezone }: { slug: string; days: SlotDay[]; timezone: string }) {
+export function BookingForm({ slug, days, timezone, question, consent }: { slug: string; days: SlotDay[]; timezone: string; question: string; consent: string }) {
   const [day, setDay] = useState(days[0]?.day ?? "");
   const [time, setTime] = useState("");
   const [v, setV] = useState(EMPTY);
@@ -50,9 +49,9 @@ export function BookingForm({ slug, days, timezone }: { slug: string; days: Slot
         <Field label="Street address" className="col-span-2">{(id) => <Input id={id} autoComplete="street-address" required maxLength={200} value={v.address} onChange={set("address")} />}</Field>
         <Field label="City">{(id) => <Input id={id} autoComplete="address-level2" required maxLength={80} value={v.city} onChange={set("city")} />}</Field>
         <Field label="ZIP code">{(id) => <Input id={id} inputMode="numeric" autoComplete="postal-code" required pattern="\d{5}" title="5-digit ZIP code" maxLength={5} value={v.postalCode} onChange={set("postalCode")} />}</Field>
-        <Field label="What have you noticed about your water? (optional)" className="col-span-2">{(id) => <Textarea id={id} rows={3} maxLength={1000} value={v.concerns} onChange={set("concerns")} />}</Field>
+        <Field label={`${question} (optional)`} className="col-span-2">{(id) => <Textarea id={id} rows={3} maxLength={1000} value={v.concerns} onChange={set("concerns")} />}</Field>
         <div className="hidden" aria-hidden><input name="website" tabIndex={-1} autoComplete="off" value={v.website} onChange={set("website")} /></div>
-        <label className="col-span-2 flex items-start gap-2.5 text-[13px] text-muted"><input type="checkbox" className="mt-0.5" checked={v.smsConsent} onChange={(e) => setV({ ...v, smsConsent: e.target.checked })} /><span>{TEXT_CONSENT}</span></label>
+        <label className="col-span-2 flex items-start gap-2.5 text-[13px] text-muted"><input type="checkbox" className="mt-0.5" checked={v.smsConsent} onChange={(e) => setV({ ...v, smsConsent: e.target.checked })} /><span>{consent}</span></label>
       </Card>
       <Button className="h-12 w-full text-[15px]" disabled={pending || !time}>{pending ? "One moment…" : time ? `Book ${date(day, { weekday: "short", month: "short", day: "numeric" })} at ${at(time)}` : "Pick a time to book"}</Button>
       <Toaster />

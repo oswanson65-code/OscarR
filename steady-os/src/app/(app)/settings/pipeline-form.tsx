@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, CardTitle, Input, Select } from "@/components/ui/basic";
@@ -9,18 +10,19 @@ import { useRun } from "@/components/backoffice/use-run";
 import { savePipeline, setPipelineVia } from "@/lib/own/pipeline-mutations";
 
 export function PipelineHome({ own, ghl }: { own: boolean; ghl: boolean }) {
+  const { t } = useCompany();
   const [open, setOpen] = useState(false);
   const { pending, run } = useRun();
   const to = own ? "gohighlevel" : "steady_os";
   return (
     <Card>
-      <CardHeader><CardTitle>Where the pipeline is kept</CardTitle><Badge tone={own ? "success" : "neutral"}>{own ? "Steady CRM" : "GoHighLevel"}</Badge></CardHeader>
+      <CardHeader><CardTitle>Where the pipeline is kept</CardTitle><Badge tone={own ? "success" : "neutral"}>{own ? t("Steady CRM") : "GoHighLevel"}</Badge></CardHeader>
       <CardBody className="space-y-3 text-sm text-muted">
         <p>{own
           ? "Stages, deals and new leads' deals are handled here. Changes made to deals in GoHighLevel are ignored."
-          : "Deals are copied from GoHighLevel, and moving a card here moves it there. Move the pipeline to Steady CRM when you're ready to stop using GoHighLevel for deals. Your stages and deals come along."}</p>
+          : t("Deals are copied from GoHighLevel, and moving a card here moves it there. Move the pipeline to Steady CRM when you're ready to stop using GoHighLevel for deals. Your stages and deals come along.")}</p>
         {(!own || ghl) && (
-          <Dialog open={open} onOpenChange={setOpen} title={own ? "Go back to GoHighLevel's pipeline?" : "Keep the pipeline in Steady CRM?"} trigger={<Button variant="secondary">{own ? "Go back to GoHighLevel" : "Move the pipeline to Steady CRM"}</Button>}>
+          <Dialog open={open} onOpenChange={setOpen} title={own ? "Go back to GoHighLevel's pipeline?" : t("Keep the pipeline in Steady CRM?")} trigger={<Button variant="secondary">{own ? "Go back to GoHighLevel" : t("Move the pipeline to Steady CRM")}</Button>}>
             <p className="text-sm">{own
               ? "Deals that came from GoHighLevel will show what GoHighLevel has for them, so changes made to them here can be replaced. Deals made here stay, but they are not added to GoHighLevel."
               : "From now on, every new lead gets a deal here by itself, and moving a deal no longer changes it in GoHighLevel. GoHighLevel workflows that wait for a stage change won't see changes made here. You can switch back."}</p>
@@ -36,6 +38,7 @@ export function PipelineHome({ own, ghl }: { own: boolean; ghl: boolean }) {
 type Row = { key: string; id: string | null; name: string; means: string; deals: number };
 let n = 0;
 export function PipelineEditor({ pipeline, stages, meanings }: { pipeline: { id: string; name: string }; stages: { id: string; name: string; steady_stage: string | null; open: number }[]; meanings: { v: string; l: string }[] }) {
+  const { t } = useCompany();
   const [name, setName] = useState(pipeline.name);
   const [rows, setRows] = useState<Row[]>(stages.map((s) => ({ key: s.id, id: s.id, name: s.name, means: s.steady_stage ?? "", deals: s.open })));
   const { pending, run } = useRun();
@@ -48,7 +51,7 @@ export function PipelineEditor({ pipeline, stages, meanings }: { pipeline: { id:
       <CardBody>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(() => savePipeline({ id: pipeline.id, name, stages: rows.map(({ id, name, means }) => ({ id, name, means })) })); }}>
           <Field label="Pipeline name" className="max-w-sm">{(id) => <Input id={id} required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-          <p className="text-[13px] text-muted">“Counts as” tells reports and automatic steps what a stage means. For example, a booked visit moves the deal to the stage that counts as Water test booked.</p>
+          <p className="text-[13px] text-muted">“Counts as” tells reports and automatic steps what a stage means. For example, a booked visit moves the deal to the stage that counts as {t("Water test booked")}.</p>
           <ol className="space-y-2">
             {rows.map((r, i) => (
               <li key={r.key} className="grid grid-cols-[1fr_auto] items-center gap-2 rounded-xl border p-2 sm:grid-cols-[1fr_14rem_auto] sm:border-0 sm:p-0">

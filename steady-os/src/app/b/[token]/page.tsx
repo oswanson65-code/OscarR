@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Card } from "@/components/ui/basic";
 import { Button } from "@/components/ui/button";
 import { PublicShell } from "@/components/backoffice/public-shell";
-import { openVisit, VISIT_KINDS } from "@/lib/own/booking";
+import { openVisit } from "@/lib/own/booking";
 import { inTz } from "@/lib/server/format";
 import { CancelVisit } from "./client";
 
@@ -16,10 +16,10 @@ export default async function VisitPage({ params }: { params: Promise<{ token: s
   const past = v.starts_at < new Date();
   const open = !past && (v.status === "booked" || v.status === "confirmed");
   return (
-    <PublicShell brand={v.brand}>
+    <PublicShell brand={v.brand} name={v.company} home={v.home}>
       <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.03em]">{v.status === "cancelled" ? "This visit is cancelled" : open ? "You're booked" : "Your visit"}</h1>
       <Card className="mt-5 space-y-1 p-5 text-[15px]">
-        <p className="font-semibold">{VISIT_KINDS[v.kind]}</p>
+        <p className="font-semibold">{v.label}</p>
         <p>{inTz(v.starts_at, v.timezone, { weekday: "long", month: "long", day: "numeric" })} at {inTz(v.starts_at, v.timezone, { hour: "numeric", minute: "2-digit" })}</p>
         {v.address && <p className="text-muted">{v.address}</p>}
       </Card>

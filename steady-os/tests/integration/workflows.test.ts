@@ -8,7 +8,7 @@ import { checkEnrollment, createEnrollment, enforceEnrollmentStops, EnrollError 
 import { createSystemApproval, decideApproval } from "@/lib/ai/approvals";
 import { ensureAutomations, runAutomations } from "@/lib/automations/run";
 import { runWorker } from "@/lib/jobs/worker";
-import { admin, makeLocation, makeUser } from "../support/db";
+import { admin, makeLocation, makeUser, STEADY } from "../support/db";
 import { MockGhl } from "../support/mock-ghl";
 
 const ghl = new MockGhl();
@@ -25,10 +25,11 @@ const WF = [
 ];
 
 function ctxFor(userId: string, role: Role): AppContext {
-  const location = { id: L.locationId, name: "Test", isDemo: false, timezone: "America/New_York", organizationId: L.orgId };
+  const location = { id: L.locationId, name: "Test", isDemo: false, timezone: "America/New_York", organizationId: L.orgId, company: "Test Org" };
   return {
     userId, email: `${userId}@test.local`, fullName: "Tester",
     organization: { id: L.orgId, name: "Test Org", brand: { displayName: "Steady", primaryColor: "#000", accentColor: "#000", logoUrl: null } },
+    company: { ...STEADY, id: L.orgId }, platformAdmin: false,
     locations: [location], location, roles: [role], permissions: new Set(ROLE_PERMISSIONS[role]),
   };
 }

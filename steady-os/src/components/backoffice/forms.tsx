@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ const optId = () => Math.random().toString(36).slice(2, 8);
 
 export type EstimateValue = { id: string; title: string; message: string; depositPercent: number; expiresOn: string; salesperson: string | null; options: EstimateOption[] };
 export function EstimateForm({ contact, items, people, taxRate, value, expiresOn }: Shared & { value?: EstimateValue; expiresOn: string }) {
+  const { company, t } = useCompany();
   const [c, setC] = useState(contact);
   const [v, setV] = useState({ title: value?.title ?? "", message: value?.message ?? "", deposit: String(value?.depositPercent ?? 0), expiresOn: value?.expiresOn ?? expiresOn, salesperson: value?.salesperson ?? null });
   const [opts, setOpts] = useState(() => value?.options.map((o) => ({ ...o, discount: String(o.discount || ""), lines: toDraft(o.lines) }))
@@ -31,13 +33,13 @@ export function EstimateForm({ contact, items, people, taxRate, value, expiresOn
     }}>
       <Card className="grid gap-4 p-5 sm:grid-cols-2">
         <Field label="Customer">{() => <ContactPicker value={c} onChange={setC} />}</Field>
-        <Field label="Title">{(id) => <Input id={id} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder="Whole-home filtration and softener" maxLength={160} required />}</Field>
+        <Field label="Title">{(id) => <Input id={id} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder={company.profile.estimateExample} maxLength={160} required />}</Field>
         <Field label="Salesperson">{(id) => <PersonSelect id={id} people={people} value={v.salesperson} onChange={(x) => setV({ ...v, salesperson: x })} />}</Field>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Deposit (%)">{(id) => <Input id={id} type="number" min="0" max="100" step="1" inputMode="numeric" value={v.deposit} onChange={(e) => setV({ ...v, deposit: e.target.value })} />}</Field>
           <Field label="Good until">{(id) => <Input id={id} type="date" value={v.expiresOn} onChange={(e) => setV({ ...v, expiresOn: e.target.value })} required />}</Field>
         </div>
-        <Field label="Note to the customer (optional)" className="sm:col-span-2">{(id) => <Textarea id={id} rows={3} value={v.message} onChange={(e) => setV({ ...v, message: e.target.value })} maxLength={4000} placeholder="What the water test found and why you recommend this." />}</Field>
+        <Field label="Note to the customer (optional)" className="sm:col-span-2">{(id) => <Textarea id={id} rows={3} value={v.message} onChange={(e) => setV({ ...v, message: e.target.value })} maxLength={4000} placeholder={t("What the water test found and why you recommend this.")} />}</Field>
       </Card>
       <Card className="p-5">
         <div className="mb-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="Options">
@@ -70,6 +72,7 @@ export function EstimateForm({ contact, items, people, taxRate, value, expiresOn
 
 export type JobValue = { id: string; kind: JobKind; title: string; date: string; time: string; hours: number; assignee: string | null; address: string; mustRead: string; notes: string; lines: Line[]; discount: number };
 export function JobForm({ contact, items, people, taxRate, value, date = "", showPrices = true }: Shared & { value?: JobValue; date?: string; showPrices?: boolean }) {
+  const { company } = useCompany();
   const [c, setC] = useState(contact);
   const [v, setV] = useState({ kind: value?.kind ?? ("installation" as JobKind), title: value?.title ?? "", date: value?.date ?? date, time: value?.time ?? (date ? "09:00" : ""), hours: String(value?.hours ?? 2),
     assignee: value?.assignee ?? null, address: value?.address ?? "", mustRead: value?.mustRead ?? "", notes: value?.notes ?? "", discount: String(value?.discount || "") });
@@ -80,7 +83,7 @@ export function JobForm({ contact, items, people, taxRate, value, date = "", sho
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); run(() => saveJob({ ...v, id: value?.id ?? null, contactId: c?.id ?? null, hours: Number(v.hours), discount: Number(v.discount || 0), lines: fromDraft(lines) })); }}>
       <Card className="grid gap-4 p-5 sm:grid-cols-2">
         <Field label="Customer">{() => <ContactPicker value={c} onChange={setC} />}</Field>
-        <Field label="Title">{(id) => <Input id={id} value={v.title} onChange={on("title")} placeholder="Softener install" maxLength={160} required />}</Field>
+        <Field label="Title">{(id) => <Input id={id} value={v.title} onChange={on("title")} placeholder={company.profile.jobExample} maxLength={160} required />}</Field>
         <Field label="Type">{(id) => <Select id={id} className="w-full" value={v.kind} onChange={on("kind")}>{Object.entries(JOB_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>}</Field>
         <Field label="Technician">{(id) => <PersonSelect id={id} people={people} value={v.assignee} onChange={(x) => setV({ ...v, assignee: x })} />}</Field>
         <div className="grid grid-cols-2 gap-3 sm:col-span-2 sm:grid-cols-3">

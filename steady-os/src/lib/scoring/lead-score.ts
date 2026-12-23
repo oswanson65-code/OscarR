@@ -53,8 +53,14 @@ export type ScoreFactor = { id: FactorId; label: string; points: number };
 
 const SERVICE = /\b(softener|soft water|reverse osmosis|\bro\b|drinking water system|whole[- ]?(home|house)|filtration system|iron filter|carbon filter|well water)\b/i;
 
-export function mentionsService(text: string | null | undefined) {
-  return !!text && SERVICE.test(text);
+export function mentionsService(text: string | null | undefined, words: RegExp = SERVICE) {
+  return !!text && words.test(text);
+}
+
+/** A company's own list of words that show a lead wants something specific. Null when it has none. */
+export function serviceWords(list: string): RegExp | null {
+  const w = list.split(",").map((x) => x.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")).filter(Boolean);
+  return w.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${w.join("|")})(?![\\p{L}\\p{N}])`, "iu") : null;
 }
 
 export function defaultWeights(): Record<FactorId, number> {
@@ -71,18 +77,18 @@ export function sanitizeWeights(raw: unknown): Weights {
   return out;
 }
 
-export function scoreLead(s: ScoreSignals, weights: Weights = {}): { score: number; factors: ScoreFactor[] } {
+export function scoreLead(s: ScoreSignals, weights: Weights = {}, service?: RegExp | null, label = (text: string) => text): { score: number; factors: ScoreFactor[] } {
   const w = { ...defaultWeights(), ...weights };
   const factors: ScoreFactor[] = [];
   const add = (id: FactorId, times = 1) => {
     const points = w[id] * times;
-    if (points !== 0) factors.push({ id, label: SCORE_FACTORS[id].label, points });
+    if (points !== 0) factors.push({ id, label: label(SCORE_FACTORS[id].label), points });
   };
 
   add("base");
   const words = [...s.inboundTexts, s.concerns ?? ""];
   if (words.some((t) => hasIntent(t))) add("intent");
-  if (words.some((t) => mentionsService(t))) add("service");
+  if (words.some((t) => mentionsService(t, service ?? undefined))) add("service");
 
   if (s.serviceZips.length > 0 && s.postalCode) {
     const zip = s.postalCode.trim().slice(0, 5);

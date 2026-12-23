@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requirePage } from "@/lib/auth/context";
 import { withUser } from "@/lib/db";
 import { ensureAutomations } from "@/lib/automations/run";
-import { AUTOMATION_TEMPLATES, mergeConfig } from "@/lib/automations/templates";
+import { automationTemplates, mergeConfig } from "@/lib/automations/templates";
 import type { FollowUpKind } from "@/lib/followup/kinds";
 import { PageHeader } from "@/components/ui/basic";
 import { ago } from "@/lib/server/format";
@@ -34,11 +34,11 @@ export default async function AutomationPage() {
     <div>
       <PageHeader
         title="Marketing automation"
-        description="Follow-up rules that watch your data and propose messages. They never send on their own: in live mode each message waits in Approvals; in test mode they only record what they would have proposed. Prefer GoHighLevel workflows where you already have them, and mark those here so customers never get the same message twice."
-        actions={<><Link href="/workflows" className="text-[13px] text-primary hover:underline">GoHighLevel workflows</Link><RunNowButton /></>}
+        description={`Follow-up rules that watch your data and propose messages. They never send on their own: in live mode each message waits in Approvals; in test mode they only record what they would have proposed.${ctx.company.features.gohighlevel ? " Prefer GoHighLevel workflows where you already have them, and mark those here so customers never get the same message twice." : ""}`}
+        actions={<>{ctx.company.features.gohighlevel && <Link href="/workflows" className="text-[13px] text-primary hover:underline">GoHighLevel workflows</Link>}<RunNowButton /></>}
       />
       <div className="space-y-3">
-        {AUTOMATION_TEMPLATES.map((t) => {
+        {automationTemplates(ctx.company).map((t) => {
           const a = byTemplate.get(t.id);
           if (!a) return null;
           const history = runs.filter((r) => r.automation_id === a.id).slice(0, 25).map((r) => ({
@@ -47,7 +47,7 @@ export default async function AutomationPage() {
           return (
             <AutomationCard key={a.id}
               a={{ id: a.id, name: t.name, trigger: t.trigger, action: t.action, enabled: a.enabled, mode: a.mode, handledInGhl: a.handled_in_ghl,
-                lastRun: a.last_run_at ? ago(a.last_run_at) : null, config: mergeConfig(t.id, a.config), defaults: t.defaults, isSpeedToLead: t.id === "speed_to_lead" }}
+                lastRun: a.last_run_at ? ago(a.last_run_at) : null, config: mergeConfig(t.id, a.config, ctx.company), defaults: t.defaults, isSpeedToLead: t.id === "speed_to_lead" }}
               history={history}
               workflows={workflows}
             />

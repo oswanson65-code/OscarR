@@ -1,4 +1,5 @@
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { Badge, Card, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/basic";
 import { priceBook } from "@/lib/backoffice/queries";
@@ -19,7 +20,7 @@ export default async function PriceBookPage() {
           <tbody>{items.map((i) => (
             <tr key={i.id} className={i.active ? "" : "opacity-55"}>
               <Td><div className="font-medium">{i.name} {!i.active && <Badge>Not sold</Badge>}</div>{i.description && <div className="max-w-xl text-[12.5px] text-muted">{i.description}</div>}</Td>
-              <Td className="hidden text-muted sm:table-cell">{CATEGORIES[i.category as keyof typeof CATEGORIES]}</Td><Td className="tabular text-right font-medium">{usd(i.price)}</Td>
+              <Td className="hidden text-muted sm:table-cell">{say(CATEGORIES[i.category as keyof typeof CATEGORIES], ctx.company)}</Td><Td className="tabular text-right font-medium">{usd(i.price)}</Td>
               <Td className="tabular hidden text-right text-muted md:table-cell">{i.cost == null ? "—" : usd(i.cost)}</Td>
               <Td className="tabular hidden text-right md:table-cell">{i.cost == null || i.price === 0 ? "—" : `${Math.round(((i.price - i.cost) / i.price) * 100)}%`}</Td>
               {canEdit && <Td className="text-right"><ItemButton item={i} /></Td>}

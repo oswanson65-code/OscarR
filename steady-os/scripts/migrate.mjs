@@ -69,10 +69,10 @@ async function main() {
   const email = (p.STEADY_OWNER_EMAIL || "").trim().toLowerCase();
   if (!email) return;
   await sql.begin(async (tx) => {
-    let [org] = await tx`select id from organizations order by created_at limit 1`;
+    let [org] = await tx`select id from organizations order by is_home desc, created_at limit 1`;
     if (!org) {
       const name = p.STEADY_ORG_NAME || "Steady Water Co.";
-      [org] = await tx`insert into organizations (name, brand) values (${name},
+      [org] = await tx`insert into organizations (name, is_home, brand) values (${name}, true,
         ${tx.json({ displayName: name, primaryColor: "#0B2545", accentColor: "#5FA8D3", logoUrl: null })}) returning id`;
       const loc = p.STEADY_LOCATION_NAME || "Charlotte";
       const slug = loc.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -86,6 +86,11 @@ async function main() {
       await tx`insert into invitations (organization_id, location_id, email, role) values (${org.id}, null, ${email}, 'owner')`;
       console.log("[migrate] owner invitation created");
     }
+    // The home company's owner runs the platform. On a new install the owner has to sign in once first; the next deploy finds them.
+    await tx`insert into platform_admins (profile_id)
+      select m.profile_id from memberships m join profiles p on p.id = m.profile_id
+      where m.organization_id = ${org.id} and m.role = 'owner' and m.active and m.location_id is null and p.email = ${email}
+        and not exists (select 1 from platform_admins) on conflict do nothing`;
   });
 }
 

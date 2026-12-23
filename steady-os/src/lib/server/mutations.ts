@@ -12,6 +12,7 @@ import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
 import { ensureConversation } from "@/lib/ghl/store";
 import { connected } from "@/lib/own/contacts";
 import { ownsPipeline } from "@/lib/own/pipeline";
+import { loadChannels } from "@/lib/own/settings";
 import { normalizePhone } from "@/lib/ghl/mappers";
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
@@ -79,7 +80,7 @@ export async function logContactAttempt(contactId: string, outcome: "no_answer" 
     z.enum(["no_answer", "left_voicemail", "reached"]).parse(outcome);
     const label = { no_answer: "Call attempt: no answer", left_voicemail: "Call attempt: left voicemail", reached: "Call: reached the customer" }[outcome];
     await withUser(ctx.userId, async (tx) => {
-      const [c] = await tx<{ location_id: string }[]>`select location_id from contacts where id = ${id}`;
+      const [c] = await tx<{ location_id: string }[]>`select location_id from contacts where id = ${id} and location_id = ${ctx.location.id}`;
       if (!c) throw new AuthzError("Contact not found.");
       await tx`insert into internal_notes (location_id, contact_id, body, author_id) values (${c.location_id}, ${id}, ${label}, ${ctx.userId})`;
       await tx`insert into contact_attempts (location_id, contact_id, outcome, author_id) values (${c.location_id}, ${id}, ${outcome}, ${ctx.userId})`;
@@ -106,7 +107,7 @@ export async function setLeadStatus(contactId: string, isLead: boolean): Promise
     const id = z.string().uuid().parse(contactId);
     const next = z.boolean().parse(isLead) ? "lead" : "not_lead";
     await withUser(ctx.userId, async (tx) => {
-      const [c] = await tx<{ location_id: string; lifecycle: string }[]>`select location_id, lifecycle from contacts where id = ${id} for update`;
+      const [c] = await tx<{ location_id: string; lifecycle: string }[]>`select location_id, lifecycle from contacts where id = ${id} and location_id = ${ctx.location.id} for update`;
       if (!c) throw new AuthzError("Contact not found.");
       if (c.lifecycle === "archived") throw new AuthzError("This contact was deleted in GoHighLevel.");
       await tx`update contacts set lifecycle = ${next}, lifecycle_source = 'manual', lifecycle_reason = ${isLead ? null : "Set by your team"} where id = ${id}`;
@@ -174,7 +175,7 @@ export async function assignContact(contactId: string, ghlUserId: string | null)
     const owner = ghlUserId ? z.string().max(64).parse(ghlUserId) : null;
     const pushed = await withUser(ctx.userId, async (tx) => {
       const [before] = await tx<{ assigned_ghl_user_id: string | null; ghl_id: string | null; location_id: string }[]>`
-        select assigned_ghl_user_id, ghl_id, location_id from contacts where id = ${id}`;
+        select assigned_ghl_user_id, ghl_id, location_id from contacts where id = ${id} and location_id = ${ctx.location.id}`;
       if (!before) throw new AuthzError("Contact not found.");
       if (owner) {
         const [u] = await tx`select 1 from ghl_users where location_id = ${before.location_id} and ghl_id = ${owner} and active`;
@@ -198,7 +199,7 @@ export async function addNote(contactId: string, body: string): Promise<ActionRe
     const id = z.string().uuid().parse(contactId);
     const text = z.string().trim().min(1, "Write a note first").max(10000).parse(body);
     await withUser(ctx.userId, async (tx) => {
-      const [c] = await tx<{ location_id: string }[]>`select location_id from contacts where id = ${id}`;
+      const [c] = await tx<{ location_id: string }[]>`select location_id from contacts where id = ${id} and location_id = ${ctx.location.id}`;
       if (!c) throw new AuthzError("Contact not found.");
       await tx`insert into internal_notes (location_id, contact_id, body, author_id) values (${c.location_id}, ${id}, ${text}, ${ctx.userId})`;
     });
@@ -217,7 +218,7 @@ export async function moveOpportunity(opportunityId: string, stageId: string): P
     const to = z.string().uuid().parse(stageId);
     const out = await withUser(ctx.userId, async (tx) => {
       const [o] = await tx<{ stage_id: string | null; status: string; location_id: string; pipeline_id: string | null; ghl_id: string | null }[]>`
-        select stage_id, status, location_id, pipeline_id, ghl_id from opportunities where id = ${id} for update`;
+        select stage_id, status, location_id, pipeline_id, ghl_id from opportunities where id = ${id} and location_id = ${ctx.location.id} for update`;
       if (!o) throw new AuthzError("Opportunity not found.");
       const [s] = await tx<{ pipeline_id: string; steady_stage: string | null }[]>`select pipeline_id, steady_stage from pipeline_stages where id = ${to} and location_id = ${o.location_id}`;
       if (!s) throw new AuthzError("That stage is not in this pipeline.");
@@ -249,7 +250,7 @@ export async function setNextAction(opportunityId: string, text: string, due: st
     const id = z.string().uuid().parse(opportunityId);
     const t = z.string().trim().max(300).parse(text);
     const d = due ? z.coerce.date().parse(due) : null;
-    await withUser(ctx.userId, (tx) => tx`update opportunities set next_action = ${t || null}, next_action_due = ${d} where id = ${id}`);
+    await withUser(ctx.userId, (tx) => tx`update opportunities set next_action = ${t || null}, next_action_due = ${d} where id = ${id} and location_id = ${ctx.location.id}`);
     await enqueueRecompute(ctx.location.id);
     revalidatePath("/pipeline");
     return { ok: true, message: "Next action saved" };
@@ -285,12 +286,16 @@ export async function sendReply(input: z.input<typeof replySchema>): Promise<Act
   try {
     const ctx = await requireAction("conversations.reply");
     const v = replySchema.parse(input);
+    if (!ctx.company.features.gohighlevel) {
+      const s = await withSystem((tx) => loadChannels(tx, ctx.location.id));
+      if ((v.channel === "sms" ? s.smsVia : s.emailVia) === "gohighlevel") return { ok: false, error: `${v.channel === "sms" ? "Texting" : "Email"} isn't set up for ${ctx.company.name} yet. Nothing was sent. An owner can set it up in Settings, Booking and messages.` };
+    }
     const res = await withUser(ctx.userId, async (tx) => {
       const [c] = await tx<{ location_id: string; contact_id: string; dnd: boolean; email: string | null; phone: string | null; revoked: boolean }[]>`
         select cv.location_id, cv.contact_id, ct.dnd, ct.email::text, ct.phone,
           coalesce((select status = 'revoked' from consent_records r where r.contact_id = ct.id and r.channel in (${v.channel}, 'all')
                     order by recorded_at desc limit 1), false) as revoked
-        from conversations cv join contacts ct on ct.id = cv.contact_id where cv.id = ${v.conversationId}`;
+        from conversations cv join contacts ct on ct.id = cv.contact_id where cv.id = ${v.conversationId} and cv.location_id = ${ctx.location.id}`;
       if (!c) throw new AuthzError("Conversation not found.");
       if (c.dnd || c.revoked) return { blocked: "This customer has opted out of messages. Nothing was sent." };
       if (v.channel === "sms" && !c.phone) return { blocked: "This contact has no phone number." };
@@ -321,8 +326,8 @@ export async function updateConversation(conversationId: string, patch: { status
     const id = z.string().uuid().parse(conversationId);
     const p = z.object({ status: z.enum(["open", "resolved"]).optional(), assignedTo: z.string().uuid().nullable().optional() }).parse(patch);
     await withUser(ctx.userId, async (tx) => {
-      if (p.status) await tx`update conversations set status = ${p.status}, unread_count = case when ${p.status} = 'resolved' then 0 else unread_count end where id = ${id}`;
-      if (p.assignedTo !== undefined) await tx`update conversations set assigned_to = ${p.assignedTo} where id = ${id}`;
+      if (p.status) await tx`update conversations set status = ${p.status}, unread_count = case when ${p.status} = 'resolved' then 0 else unread_count end where id = ${id} and location_id = ${ctx.location.id}`;
+      if (p.assignedTo !== undefined) await tx`update conversations set assigned_to = ${p.assignedTo} where id = ${id} and location_id = ${ctx.location.id}`;
     });
     await enqueueRecompute(ctx.location.id);
     revalidatePath("/conversations");
@@ -342,7 +347,7 @@ export async function updateTask(taskId: string, action: "done" | "snooze" | "di
         snoozed_until = ${action === "snooze" ? new Date(Date.now() + 24 * 3600_000) : null},
         completed_by = ${action === "done" ? ctx.userId : null},
         completed_at = ${action === "done" || action === "dismiss" ? new Date() : null}
-      where id = ${id} returning id`);
+      where id = ${id} and location_id = ${ctx.location.id} returning id`);
     if (rows.length === 0) return { ok: false, error: "Task not found or not yours to change." };
     revalidatePath("/actions");
     return { ok: true };

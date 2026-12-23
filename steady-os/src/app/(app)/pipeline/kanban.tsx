@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import Link from "next/link";
 import { ScoreBadge } from "@/components/scoring/score-badge";
 import { useRouter } from "next/navigation";
@@ -134,6 +135,7 @@ function Card({ opp, canEdit, onOpen, now }: { opp: Opp; canEdit: boolean; onOpe
 }
 
 function OppDialog({ opp, stages, canEdit, own, people, onClose }: { opp: Opp; stages: Stage[]; canEdit: boolean; own: boolean; people: Person[]; onClose: () => void }) {
+  const { t } = useCompany();
   const router = useRouter();
   const [text, setText] = useState(opp.next_action ?? "");
   const [due, setDue] = useState(opp.next_action_due ? new Date(opp.next_action_due).toISOString().slice(0, 16) : "");
@@ -142,7 +144,7 @@ function OppDialog({ opp, stages, canEdit, own, people, onClose }: { opp: Opp; s
     <Dialog open onOpenChange={(o) => !o && onClose()} title={opp.full_name ?? opp.name ?? "Opportunity"} description={`${usd(Number(opp.value))} · ${opp.status}`}>
       <div className="space-y-3">
         {opp.contact_id && <Link href={`/customers/${opp.contact_id}`} className="text-[13px] text-primary hover:underline">Open customer profile and timeline</Link>}
-        <div className="space-y-1"><Label htmlFor="na">Next action</Label><Input id="na" value={text} onChange={(e) => setText(e.target.value)} disabled={!canEdit} maxLength={300} placeholder="Call to review the water test results" /></div>
+        <div className="space-y-1"><Label htmlFor="na">Next action</Label><Input id="na" value={text} onChange={(e) => setText(e.target.value)} disabled={!canEdit} maxLength={300} placeholder={t("Call to review the water test results")} /></div>
         <div className="space-y-1"><Label htmlFor="nad">Due</Label><Input id="nad" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} disabled={!canEdit} /></div>
         {canEdit && (
           <div className="flex justify-end">

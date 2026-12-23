@@ -1,4 +1,6 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
+import { say, visitKinds } from "@/lib/company/profile";
 import { withSystem } from "@/lib/db";
 import { callWindow, FOLLOW_UP_DAYS } from "@/lib/actions/cadence";
 import { isComplaint, scoreTask, type TaskKind } from "@/lib/actions/scoring";
@@ -27,6 +29,8 @@ const name = (r: Any) => r.full_name ?? r.email ?? r.phone ?? "Unnamed contact";
 export async function recomputeActions(locationId: string, now = new Date()) {
   return withSystem(async (tx) => {
     const c: Candidate[] = [];
+    const company = await loadCompany(tx, locationId);
+    const t = (s: string) => say(s, company), kinds = visitKinds(company);
 
     // Average won deal value, used as potential revenue for leads with no deal value yet.
     const [{ avg }] = await tx<{ avg: number | null }[]>`
@@ -42,7 +46,7 @@ export async function recomputeActions(locationId: string, now = new Date()) {
         and not exists (select 1 from messages m where m.contact_id = ct.id and m.direction = 'outbound')`) {
       c.push({
         kind: "new_lead", dedupe: `new_lead:${r.id}`, title: `Contact new lead ${name(r)}`,
-        action: "Call now. If there is no answer, send a short text offering a free in-home water test.",
+        action: t("Call now. If there is no answer, send a short text offering a free in-home water test."),
         dueAt: new Date(new Date(r.created).getTime() + 5 * 60_000), contactId: r.id, ownerGhlUserId: r.assigned_ghl_user_id, value: avg,
       });
     }
@@ -61,7 +65,7 @@ export async function recomputeActions(locationId: string, now = new Date()) {
         title: complaint ? `Respond to ${name(r)}'s concern` : `Reply to ${name(r)}`,
         action: complaint
           ? "Call the customer, acknowledge the issue, and log what you agreed in a note."
-          : "Answer their question and suggest a time for the free water test if they have not booked.",
+          : t("Answer their question and suggest a time for the free water test if they have not booked."),
         dueAt: new Date(new Date(r.last_message_at).getTime() + 15 * 60_000), contactId: r.id, ownerGhlUserId: r.assigned_ghl_user_id,
         text: r.last_message_preview,
       });
@@ -91,7 +95,7 @@ export async function recomputeActions(locationId: string, now = new Date()) {
         and a.starts_at between ${now} and ${now}::timestamptz + interval '48 hours'`) {
       c.push({
         kind: "unconfirmed_appointment", dedupe: `confirm:${r.appointment_id}`,
-        title: `Confirm ${r.kind === "water_test" ? "water test" : "appointment"} with ${name(r)}`,
+        title: `Confirm ${r.kind === "water_test" ? t("water test") : "appointment"} with ${name(r)}`,
         action: "Text to confirm the time and address; call if there is no reply within two hours.",
         dueAt: new Date(new Date(r.starts_at).getTime() - 24 * 3600_000), contactId: r.id ?? null, appointmentId: r.appointment_id,
         ownerGhlUserId: r.appt_owner ?? r.assigned_ghl_user_id,
@@ -108,7 +112,7 @@ export async function recomputeActions(locationId: string, now = new Date()) {
         and a.starts_at > ${now}`) {
       c.push({
         kind: "appointment_today", dedupe: `today:${r.appointment_id}`,
-        title: `${r.kind === "water_test" ? "Water test" : r.kind === "installation" ? "Installation" : "Appointment"} today with ${name(r)}`,
+        title: `${r.kind === "water_test" ? kinds.water_test : r.kind === "installation" ? kinds.installation : "Appointment"} today with ${name(r)}`,
         action: "Review the customer's notes and concerns before you arrive.",
         dueAt: new Date(r.starts_at), contactId: r.id ?? null, appointmentId: r.appointment_id, ownerGhlUserId: r.appt_owner,
       });
@@ -180,7 +184,7 @@ export async function recomputeActions(locationId: string, now = new Date()) {
         const day = Math.floor((now.getTime() - new Date(r.created).getTime()) / 86400_000) + 1;
         c.push({
           kind: "call_again", dedupe: `call_again:${r.id}:${window.key}`, title: `Call ${name(r)} again`,
-          action: `Day ${day} of ${FOLLOW_UP_DAYS}, ${r.calls === 0 ? "no calls yet" : r.calls === 1 ? "1 call so far" : `${r.calls} calls so far`}. If there is no answer, send a short text offering a free in-home water test.`,
+          action: `Day ${day} of ${FOLLOW_UP_DAYS}, ${r.calls === 0 ? "no calls yet" : r.calls === 1 ? "1 call so far" : `${r.calls} calls so far`}. ${t("If there is no answer, send a short text offering a free in-home water test.")}`,
           dueAt: window.end, contactId: r.id, ownerGhlUserId: r.assigned_ghl_user_id, value: avg,
         });
       }
@@ -198,7 +202,7 @@ export async function recomputeActions(locationId: string, now = new Date()) {
       if (c.some((t) => t.contactId === r.id && (t.kind === "new_lead" || t.kind === "call_again"))) continue; // already on the list to call
       c.push({
         kind: "hot_lead", dedupe: `hot:${r.id}`, title: `Reach out to ${name(r)} (lead score ${r.score})`,
-        action: "They look ready to buy. Call, answer their questions, and offer the next open water test time.",
+        action: t("They look ready to buy. Call, answer their questions, and offer the next open water test time."),
         dueAt: r.last_inbound ? new Date(new Date(r.last_inbound).getTime() + 60 * 60_000) : now,
         contactId: r.id, ownerGhlUserId: r.assigned_ghl_user_id, value: avg,
       });

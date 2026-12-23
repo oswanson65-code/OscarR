@@ -1,9 +1,11 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
+import { type Company } from "@/lib/company/profile";
 import { withSystem, type Tx } from "@/lib/db";
 import { fillTemplate, pickChannel, canMessage, type Channel } from "@/lib/followup/compliance";
 import { followUpRecommendations, loadReach, type Recommendation } from "@/lib/followup/recommend";
 import { createSystemApproval } from "@/lib/ai/approvals";
-import { AUTOMATION_TEMPLATES, TEMPLATE_BY_ID, mergeConfig, type AutomationConfig } from "@/lib/automations/templates";
+import { automationTemplate, automationTemplates, mergeConfig, type AutomationConfig } from "@/lib/automations/templates";
 import type { FollowUpKind } from "@/lib/followup/kinds";
 import { activeSchedules, loadChannels } from "@/lib/own/settings";
 import type { ScheduleId } from "@/lib/own/schedules";
@@ -20,12 +22,12 @@ type AutomationRow = {
 export type Preview = { contactId: string; name: string; channel: Channel; body: string; outcome: "would_create" | "skipped"; reason: string; workflow?: boolean };
 
 /** Builds the proposal for one recommendation under an automation's settings, applying every guardrail. */
-export function proposalFor(rec: Recommendation, cfg: AutomationConfig, reach: Parameters<typeof canMessage>[0], tz: string, now = new Date()) {
+export function proposalFor(rec: Recommendation, cfg: AutomationConfig, reach: Parameters<typeof canMessage>[0], tz: string, company: string, now = new Date()) {
   const picked = cfg.channel === "auto" ? pickChannel(reach, now) : { channel: cfg.channel, check: canMessage(reach, cfg.channel, now) };
   const appointment = rec.appointmentAt
     ? new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(rec.appointmentAt)
     : "your scheduled time";
-  const body = fillTemplate(cfg.template, { first_name: rec.firstName ?? "there", name: rec.name, company: "Steady Water Co.", appointment_time: appointment });
+  const body = fillTemplate(cfg.template, { first_name: rec.firstName ?? "there", name: rec.name, company, appointment_time: appointment });
   return { channel: picked.channel, check: picked.check, body };
 }
 
@@ -45,20 +47,23 @@ export async function runAutomations(locationId: string, opts: { force?: boolean
     if (autos.length === 0) return { ran: 0, created: 0 };
     const [loc] = await tx<{ timezone: string; is_demo: boolean }[]>`select timezone, is_demo from locations where id = ${locationId}`;
     const running = activeSchedules(await loadChannels(tx, locationId));
+    const c = await loadCompany(tx, locationId);
+    if (!c.features.automations) return { ran: 0, created: 0 };
     let created = 0;
     for (const a of autos) {
       const covered = COVERED[a.template];
       if (covered && running.has(covered)) continue;
-      if (!TEMPLATE_BY_ID[a.template]) continue;
-      created += await runOne(tx, a, loc.timezone, now);
+      if (!automationTemplate(a.template, c)) continue;
+      created += await runOne(tx, a, loc.timezone, c, now);
       await tx`update automations set last_run_at = ${now} where id = ${a.id}`;
     }
     return { ran: autos.length, created };
   });
 }
 
-async function runOne(tx: Tx, a: AutomationRow, tz: string, now: Date) {
-  const cfg = mergeConfig(a.template, a.config);
+async function runOne(tx: Tx, a: AutomationRow, tz: string, c: Company, now: Date) {
+  const cfg = mergeConfig(a.template, a.config, c);
+  const title = automationTemplate(a.template, c)!.name;
   let recs = await followUpRecommendations(tx, a.location_id, { kinds: [a.template], now, limit: 200 });
   if (a.template === "speed_to_lead" && cfg.delayMinutes > 0) {
     const ids = recs.map((r) => r.contactId);
@@ -69,12 +74,12 @@ async function runOne(tx: Tx, a: AutomationRow, tz: string, now: Date) {
   const done = new Set((await tx<{ dedupe_key: string }[]>`
     select dedupe_key from automation_runs where automation_id = ${a.id} and mode = ${a.mode} and dedupe_key = any(${recs.map((r) => r.dedupe)})`).map((r) => r.dedupe_key));
   recs = recs.filter((r) => !done.has(r.dedupe)).slice(0, cfg.maxPerRun);
-  if (cfg.action === "ghl_workflow") return runEnrollments(tx, a, cfg, recs);
+  if (cfg.action === "ghl_workflow") return runEnrollments(tx, a, title, cfg, recs);
   const reach = await loadReach(tx, recs.map((r) => r.contactId));
 
   let created = 0;
   for (const rec of recs) {
-    const p = proposalFor(rec, cfg, reach.get(rec.contactId)!, tz, now);
+    const p = proposalFor(rec, cfg, reach.get(rec.contactId)!, tz, c.name, now);
     if (!p.check.ok) {
       await logRun(tx, a, rec, "skipped", p.check.reason, null);
       continue;
@@ -85,19 +90,19 @@ async function runOne(tx: Tx, a: AutomationRow, tz: string, now: Date) {
     }
     const approvalId = await createSystemApproval(tx, { id: a.location_id, organizationId: a.organization_id }, {
       kind: "send_message", source: "automation", automationId: a.id, contactId: rec.contactId,
-      title: `${TEMPLATE_BY_ID[a.template].name}: ${p.channel === "sms" ? "text" : "email"} ${rec.name}`,
+      title: `${title}: ${p.channel === "sms" ? "text" : "email"} ${rec.name}`,
       summary: rec.reason,
       payload: { contactId: rec.contactId, channel: p.channel, body: p.body, subject: p.channel === "email" ? cfg.subject : undefined },
     });
     await logRun(tx, a, rec, "approval_created", rec.reason, approvalId);
     created++;
   }
-  if (created > 0) await notifyApprovers(tx, a, created);
+  if (created > 0) await notifyApprovers(tx, a, title, created);
   return created;
 }
 
 /** The "add to a GoHighLevel workflow" form of an automation: same conditions, dedupe and test mode, but each match becomes an enrollment request. */
-async function runEnrollments(tx: Tx, a: AutomationRow, cfg: AutomationConfig, recs: Recommendation[]) {
+async function runEnrollments(tx: Tx, a: AutomationRow, title: string, cfg: AutomationConfig, recs: Recommendation[]) {
   const [w] = cfg.workflowId ? await tx<{ id: string; name: string }[]>`select id, name from ghl_workflows where id = ${cfg.workflowId}` : [];
   if (!w) return 0;
   let created = 0;
@@ -113,23 +118,23 @@ async function runEnrollments(tx: Tx, a: AutomationRow, cfg: AutomationConfig, r
     }
     const approvalId = await createSystemApproval(tx, { id: a.location_id, organizationId: a.organization_id }, {
       kind: "enroll_workflow", source: "automation", automationId: a.id, contactId: rec.contactId,
-      title: `${TEMPLATE_BY_ID[a.template].name}: add ${rec.name} to "${w.name}"`,
+      title: `${title}: add ${rec.name} to "${w.name}"`,
       summary: rec.reason,
       payload: { contactId: rec.contactId, workflowId: w.id, workflowName: w.name },
     });
     await logRun(tx, a, rec, "approval_created", rec.reason, approvalId);
     created++;
   }
-  if (created > 0) await notifyApprovers(tx, a, created);
+  if (created > 0) await notifyApprovers(tx, a, title, created);
   return created;
 }
 
-async function notifyApprovers(tx: Tx, a: AutomationRow, created: number) {
+async function notifyApprovers(tx: Tx, a: AutomationRow, title: string, created: number) {
   // Let the people who can approve know there is something waiting.
   await tx`
       insert into notifications (profile_id, location_id, kind, title, body, link)
       select distinct m.profile_id, ${a.location_id}::uuid, 'approval', ${`${created} follow-up${created === 1 ? "" : "s"} waiting for approval`},
-        ${TEMPLATE_BY_ID[a.template].name}, '/approvals'
+        ${title}, '/approvals'
       from memberships m join locations l on l.organization_id = m.organization_id
       join role_permissions rp on rp.role = m.role and rp.permission = 'automations.manage'
       where l.id = ${a.location_id} and m.active and (m.location_id is null or m.location_id = l.id)`;
@@ -143,7 +148,8 @@ async function logRun(tx: Tx, a: AutomationRow, rec: Recommendation, outcome: st
 
 /** Dry run for the "Preview" button: shows what an automation would propose right now, without saving anything. */
 export async function previewAutomation(tx: Tx, locationId: string, template: FollowUpKind, rawConfig: unknown, tz: string): Promise<Preview[]> {
-  const cfg = mergeConfig(template, rawConfig);
+  const c = await loadCompany(tx, locationId);
+  const cfg = mergeConfig(template, rawConfig, c);
   const recs = (await followUpRecommendations(tx, locationId, { kinds: [template], limit: cfg.maxPerRun }));
   if (cfg.action === "ghl_workflow") {
     const [w] = cfg.workflowId ? await tx<{ id: string; name: string }[]>`select id, name from ghl_workflows where id = ${cfg.workflowId}` : [];
@@ -156,14 +162,14 @@ export async function previewAutomation(tx: Tx, locationId: string, template: Fo
   }
   const reach = await loadReach(tx, recs.map((r) => r.contactId));
   return recs.map((rec) => {
-    const p = proposalFor(rec, cfg, reach.get(rec.contactId)!, tz);
+    const p = proposalFor(rec, cfg, reach.get(rec.contactId)!, tz, c.name);
     return { contactId: rec.contactId, name: rec.name, channel: p.channel, body: p.body, outcome: p.check.ok ? "would_create" : "skipped", reason: p.check.ok ? rec.reason : p.check.reason };
   });
 }
 
 /** Makes sure every built-in automation has a row (off, in test mode) for a location. */
 export async function ensureAutomations(tx: Tx, loc: { id: string; organizationId: string }) {
-  for (const t of AUTOMATION_TEMPLATES) {
+  for (const t of automationTemplates(await loadCompany(tx, loc.id))) {
     await tx`insert into automations (organization_id, location_id, template, config) values (${loc.organizationId}, ${loc.id}, ${t.id}, ${tx.json({})})
       on conflict (location_id, template) do nothing`;
   }

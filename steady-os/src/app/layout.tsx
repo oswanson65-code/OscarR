@@ -8,7 +8,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: { default: "Steady CRM", template: "%s · Steady CRM" },
-  description: "Steady Water Co. CRM",
+  description: "Customers, jobs and follow-up in one place",
   robots: { index: false, follow: false },
 };
 

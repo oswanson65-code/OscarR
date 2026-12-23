@@ -1,4 +1,6 @@
 "use client";
+import { useCompany } from "@/components/company";
+import { visitKinds } from "@/lib/company/profile";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Td } from "@/components/ui/basic";
@@ -95,6 +97,8 @@ export function MainPipelineSelect({ value, options }: { value: string; options:
 }
 
 export function CalendarKindSelect({ id, value }: { id: string; value: string }) {
+  const { company } = useCompany();
+  const kinds = visitKinds(company);
   const [v, setV] = useState(value);
   const [pending, start] = useTransition();
   return (
@@ -102,7 +106,7 @@ export function CalendarKindSelect({ id, value }: { id: string; value: string })
       const next = e.target.value; const prev = v; setV(next);
       start(async () => { const r = await setCalendarKind(id, next); report(r); if (!r.ok) setV(prev); });
     }}>
-      <option value="water_test">Water test</option><option value="installation">Installation</option>
+      <option value="water_test">{kinds.water_test}</option><option value="installation">{kinds.installation}</option>
       <option value="service">Service</option><option value="other">Other</option>
     </Select>
   );

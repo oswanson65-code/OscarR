@@ -13,9 +13,9 @@ import { recomputeActions } from "@/lib/actions/engine";
 import { withSystem } from "@/lib/db";
 import { ensureAutomations } from "@/lib/automations/run";
 import { storeWorkflows } from "@/lib/workflows/sync";
-import { completeJob, createJobFromEstimate, insertInvoice, newChecklist, newToken, nextNumber, recordPayment } from "@/lib/backoffice/flow";
+import { completeJob, createJobFromEstimate, insertInvoice, newToken, nextNumber, recordPayment } from "@/lib/backoffice/flow";
 import { runBackOffice } from "@/lib/backoffice/run";
-import { totals, type Line } from "@/lib/backoffice/types";
+import { newChecklist, totals, type Line } from "@/lib/backoffice/types";
 import { ROLES, ROLE_LABELS } from "@/lib/auth/permissions";
 
 const url = process.env.DATABASE_URL ?? "";
@@ -113,7 +113,7 @@ async function seedBackOffice(loc: string, now: number) {
     // One small service call this afternoon and one old unpaid bill, so every list has something in it.
     const [x] = await tx<{ id: string }[]>`select id from contacts where location_id = ${loc} and lifecycle = 'customer' order by created_at limit 1`;
     await tx`insert into work_orders (location_id, number, contact_id, kind, title, status, starts_at, ends_at, assigned_ghl_user_id, checklist, lines, tax_rate, total)
-      values (${loc}, ${await nextNumber(tx, loc, "job")}, ${x.id}, 'service', 'Filter change', 'scheduled', ${at(0, 16)}, ${at(0, 17)}, ${REPS[1].id}, ${tx.json(newChecklist("service"))}, ${tx.json([line(4)])}, ${TAX}, 129)`;
+      values (${loc}, ${await nextNumber(tx, loc, "job")}, ${x.id}, 'service', 'Filter change', 'scheduled', ${at(0, 16)}, ${at(0, 17)}, ${REPS[1].id}, ${tx.json(newChecklist("service", "water_treatment"))}, ${tx.json([line(4)])}, ${TAX}, 129)`;
     const old = await insertInvoice(tx, { locationId: loc, contactId: x.id, kind: "other", title: "Salt delivery", lines: [line(5, 6)], taxRate: TAX, dueOn: new Date(now - 41 * DAY).toISOString().slice(0, 10), actor: null });
     await tx`update invoices set status = 'sent', sent_at = ${new Date(now - 48 * DAY)} where id = ${old}`;
     await tx`delete from notifications where location_id = ${loc}`;
@@ -124,8 +124,8 @@ async function main() {
   const now = Date.now();
   await sql.begin(async (tx) => {
     // Organization: reuse the first one (from bootstrap) or create one.
-    let [org] = await tx<{ id: string }[]>`select id from organizations order by created_at limit 1`;
-    if (!org) [org] = await tx<{ id: string }[]>`insert into organizations (name) values ('Steady Water Co.') returning id`;
+    let [org] = await tx<{ id: string }[]>`select id from organizations order by is_home desc, created_at limit 1`;
+    if (!org) [org] = await tx<{ id: string }[]>`insert into organizations (name, is_home) values ('Steady Water Co.', true) returning id`;
     const old = await tx<{ id: string }[]>`select id from locations where organization_id = ${org.id} and slug = 'demo'`;
     if (old.length) {
       console.log("Removing previous demo location data");
@@ -144,6 +144,7 @@ async function main() {
         where not exists (select 1 from memberships where profile_id = ${u.id} and role = ${role} and organization_id = ${org.id}
           and location_id is not distinct from ${role === "owner" ? null : loc.id})`;
       await tx`update profiles set default_location_id = ${loc.id} where id = ${u.id}`;
+      if (role === "owner") await tx`insert into platform_admins (profile_id) values (${u.id}) on conflict do nothing`;
     }
     const [salesUser] = await tx<{ id: string }[]>`select id from profiles where email = 'sales-rep@demo.steady.test'`;
     for (const [i, r] of REPS.entries()) {

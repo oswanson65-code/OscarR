@@ -1,5 +1,6 @@
 /** Shapes and money rules shared by estimates, jobs, invoices and plans. Client-safe: no queries, no secrets. */
 import { z } from "zod";
+import type { TemplateId } from "@/lib/company/profile";
 
 const amount = z.coerce.number({ message: "Enter an amount" }).min(0, "Amounts can't be negative").max(1_000_000);
 
@@ -92,12 +93,19 @@ export type PaymentMethod = keyof typeof PAYMENT_METHODS;
 
 export const CATEGORIES = { equipment: "Equipment", installation: "Installation", service: "Service", supplies: "Filters and salt" } as const;
 
-export const DEFAULT_CHECKLIST: Record<JobKind, string[]> = {
+const WATER_CHECKLIST: Record<JobKind, string[]> = {
   installation: ["Shut off the water and check pressure", "Install the system and bypass", "Check for leaks", "Test the treated water", "Photo of the finished install", "Show the customer how it works"],
   service: ["Check the system settings", "Replace filters or media due", "Check for leaks", "Test the treated water"],
   delivery: ["Confirm salt or filter type", "Refill or drop off", "Note the level left"],
   other: [],
 };
+const GENERAL_CHECKLIST: Record<JobKind, string[]> = {
+  installation: ["Go over the work with the customer", "Do the work", "Check everything works", "Clean up", "Photo of the finished work", "Show the customer how it works"],
+  service: ["Check what is there now", "Do the service", "Check everything works"],
+  delivery: ["Confirm what is being delivered", "Drop off"],
+  other: [],
+};
+export const newChecklist = (kind: JobKind, template: TemplateId) => (template === "water_treatment" ? WATER_CHECKLIST : GENERAL_CHECKLIST)[kind].map((label) => ({ label, done: false }));
 
 // ---- Automatic customer messages ----
 export const MESSAGE_KINDS = {

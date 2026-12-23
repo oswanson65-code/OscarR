@@ -2,6 +2,7 @@ import { requestNow } from "@/lib/server/format";
 import Link from "next/link";
 import { ArrowUpRight, Clock3, PhoneCall, Plug } from "lucide-react";
 import { requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { METRICS, formatMetric, type MetricDef } from "@/lib/metrics/definitions";
 import { COMPUTE, previousRange } from "@/lib/metrics/registry";
@@ -105,7 +106,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         <Card className="flex flex-col">
           <div className="px-5 pb-2 pt-5">
             <h2 className="text-[15px] font-semibold tracking-[-0.01em]">Speed to lead</h2>
-            <p className="text-[12.5px] text-muted">Fast replies win water tests</p>
+            <p className="text-[12.5px] text-muted">{say("Fast replies win water tests", ctx.company)}</p>
           </div>
           <div className="flex flex-1 flex-col gap-2 px-3 pb-3">
             {v.lead_response_time && <SideStat icon={<Clock3 className="size-4" />} v={v.lead_response_time} href={qs("lead_response_time")} />}

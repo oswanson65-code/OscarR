@@ -18,7 +18,7 @@ export default async function PublicEstimate({ params }: { params: Promise<{ tok
     : e.status === "declined" ? "You declined this estimate. Changed your mind? Give us a call."
     : e.status === "expired" ? "This estimate has expired. Contact us and we will send a new one." : null;
   return (
-    <PublicShell brand={e.brand}>
+    <PublicShell brand={e.brand} name={e.company} home={e.home}>
       <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.03em]">{e.title}</h1>
       <p className="mt-1 text-[14px] text-muted">Estimate #{e.number}{e.full_name && ` for ${e.full_name}`}{!note && e.expires_on && ` · good until ${day(e.expires_on)}`}</p>
       {note && <Card role="status" className="mt-5 border-primary/30 bg-primary-soft p-4 text-[14.5px]">{note}</Card>}

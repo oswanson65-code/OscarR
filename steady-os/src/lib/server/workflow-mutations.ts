@@ -12,6 +12,7 @@ import { NotConnectedError } from "@/lib/ghl/client";
 import { applyCoverage, syncWorkflows } from "@/lib/workflows/sync";
 import { checkEnrollment, createEnrollment, EnrollError, requestRemoval } from "@/lib/workflows/enroll";
 import { isPlaybookId, PLAYBOOK_BY_ID } from "@/lib/workflows/playbooks";
+import { say } from "@/lib/company/profile";
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -54,7 +55,7 @@ export async function setWorkflowPlaybook(workflowId: string, playbook: string |
     await withSystem((tx) => applyCoverage(tx, ctx.location.id));
     revalidatePath("/workflows");
     revalidatePath("/automation");
-    return { ok: true, message: playbook ? `Mapped to ${PLAYBOOK_BY_ID[playbook].name}` : "Unmapped" };
+    return { ok: true, message: playbook ? `Mapped to ${say(PLAYBOOK_BY_ID[playbook].name, ctx.company)}` : "Unmapped" };
   } catch (e) {
     return fail(e);
   }

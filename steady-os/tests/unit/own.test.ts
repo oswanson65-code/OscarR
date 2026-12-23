@@ -3,6 +3,7 @@ import { dueStep, dueVisitStep, followupConfig, STEP_DAYS } from "@/lib/own/sche
 import { DEFAULT_HOURS, localToUtc, openSlots, type SlotRules } from "@/lib/own/slots";
 import { readUnsubscribeToken, unsubscribeToken } from "@/lib/own/unsubscribe";
 import { twilioSignature } from "@/lib/messaging/twilio";
+import { STEADY } from "../support/db";
 
 const tz = "America/New_York";
 const rules: SlotRules = { timezone: tz, hours: DEFAULT_HOURS, minutes: 60, gapMinutes: 30, leadHours: 4, daysAhead: 7 };
@@ -58,7 +59,7 @@ describe("follow-up steps", () => {
     expect(dueVisitStep(before(3), visit, before(1.5), done(0))).toBeNull();
   });
   it("is off unless switched on, and a blank text falls back", () => {
-    const c = followupConfig({ quote: { on: true, texts: ["", "Mine"] } });
+    const c = followupConfig({ quote: { on: true, texts: ["", "Mine"] } }, STEADY);
     expect([c.new_lead.on, c.water_test.on, c.quote.on]).toEqual([false, false, true]);
     expect(c.quote.texts[0]).toMatch(/estimate/);
     expect(c.quote.texts[1]).toBe("Mine");

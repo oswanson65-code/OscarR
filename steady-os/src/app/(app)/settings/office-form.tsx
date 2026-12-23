@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle, Input, Textarea } from "@/components/ui/basic";
@@ -16,6 +17,7 @@ const MODES = {
 } as const;
 
 export function OfficeForm({ s }: { s: BackOfficeSettings }) {
+  const { company } = useCompany();
   const [v, setV] = useState({
     taxPercent: String(Math.round(s.taxRate * 100_000) / 1000), invoiceDueDays: String(s.invoiceDueDays), estimateValidDays: String(s.estimateValidDays), paymentInstructions: s.paymentInstructions,
     paymentUrl: s.paymentUrl ?? "", reviewUrl: s.reviewUrl ?? "", estimateTerms: s.estimateTerms, autoJob: s.autoJob, autoInvoice: s.autoInvoice, messageMode: s.messageMode, messages: s.messages,
@@ -55,7 +57,7 @@ export function OfficeForm({ s }: { s: BackOfficeSettings }) {
                 </label>
               ))}
             </fieldset>
-            <p className="text-[12.5px] text-muted">If a GoHighLevel workflow already sends one of these, turn it off here so customers don&apos;t hear from you twice.</p>
+            {company.features.gohighlevel && <p className="text-[12.5px] text-muted">If a GoHighLevel workflow already sends one of these, turn it off here so customers don&apos;t hear from you twice.</p>}
             {(Object.keys(MESSAGE_KINDS) as MessageKind[]).map((k) => (
               <div key={k} className="space-y-1.5 border-t pt-3">
                 <label className="flex items-center gap-2 text-[14px] font-medium"><input type="checkbox" checked={v.messages[k].on} onChange={(e) => message(k, { on: e.target.checked })} />{MESSAGE_KINDS[k].label}</label>

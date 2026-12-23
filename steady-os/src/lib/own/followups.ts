@@ -1,15 +1,17 @@
 import "server-only";
+import { loadCompany } from "@/lib/company/load";
+import { words, type Company } from "@/lib/company/profile";
 import { withSystem, type Tx } from "@/lib/db";
 import { createSystemApproval } from "@/lib/ai/approvals";
 import { notifyTeam, publicUrl } from "@/lib/backoffice/flow";
 import { queueMessage } from "@/lib/backoffice/run";
 import { fillTemplate, inQuietHours, pickChannel, type ContactReach } from "@/lib/followup/compliance";
 import { loadReach } from "@/lib/followup/recommend";
-import { dueStep, dueVisitStep, SCHEDULES, STEP_DAYS, type ScheduleId } from "@/lib/own/schedules";
+import { dueStep, dueVisitStep, schedules, STEP_DAYS, type ScheduleId } from "@/lib/own/schedules";
 import { activeSchedules, loadChannels, type ChannelSettings } from "@/lib/own/settings";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-type Loc = { id: string; organization_id: string; timezone: string; is_demo: boolean; qs: string; qe: string; company: string };
+type Loc = { id: string; organization_id: string; timezone: string; is_demo: boolean; qs: string; qe: string; company: Company };
 type Due = { schedule: ScheduleId; step: number; key: string; contactId: string; vars: Record<string, string>; reason: string };
 type Missed = Pick<Due, "schedule" | "step" | "key" | "contactId">;
 
@@ -30,12 +32,12 @@ export async function runFollowups(locationId: string, now = new Date()): Promis
     const s = await loadChannels(tx, locationId);
     const on = activeSchedules(s);
     if (on.size === 0) return 0;
-    const [loc] = await tx<Loc[]>`select l.id, l.organization_id, l.timezone, l.is_demo, l.quiet_hours_start::text as qs, l.quiet_hours_end::text as qe,
-      coalesce(o.brand->>'displayName', o.name) as company from locations l join organizations o on o.id = l.organization_id where l.id = ${locationId}`;
+    const [loc] = await tx<Omit<Loc, "company">[]>`select l.id, l.organization_id, l.timezone, l.is_demo, l.quiet_hours_start::text as qs, l.quiet_hours_end::text as qe from locations l where l.id = ${locationId}`;
+    const company = await loadCompany(tx, locationId), plan = schedules(company);
     // Wait for morning rather than queue: by then the customer may have replied or cancelled.
     if (inQuietHours(now, loc.timezone, loc.qs, loc.qe)) return 0;
 
-    const { due, missed } = await findDue(tx, loc, s, on, now);
+    const { due, missed } = await findDue(tx, { ...loc, company }, s, on, now);
     const log = (d: Missed, outcome: string, reason: string) => tx`insert into followup_sends (location_id, contact_id, schedule, step, dedupe_key, outcome, reason)
       values (${loc.id}, ${d.contactId}, ${d.schedule}, ${d.step}, ${d.key}, ${outcome}, ${reason}) on conflict do nothing`;
     for (const m of missed) await log(m, "skipped", "A later step was already due.");
@@ -52,11 +54,11 @@ export async function runFollowups(locationId: string, now = new Date()): Promis
         if (!pickChannel({ ...limited, outboundSinceReply: [] }, now).check.ok) await log(d, "skipped", check.reason);
         continue;
       }
-      const body = fillTemplate(s.followups[d.schedule].texts[d.step], { company: loc.company, ...d.vars });
-      const subject = channel === "email" ? `${d.schedule === "quote" ? "Your estimate" : "Your water test"} with ${loc.company}` : undefined;
+      const body = fillTemplate(s.followups[d.schedule].texts[d.step], { company: company.name, ...d.vars });
+      const subject = channel === "email" ? `${d.schedule === "quote" ? "Your estimate" : `Your ${words(company).visit}`} with ${company.name}` : undefined;
       if (s.followupMode === "approve") {
         await createSystemApproval(tx, { id: loc.id, organizationId: loc.organization_id }, {
-          kind: "send_message", source: "automation", contactId: d.contactId, title: `${SCHEDULES[d.schedule].name}: ${d.vars.first_name}`, summary: d.reason, payload: { contactId: d.contactId, channel, body, subject },
+          kind: "send_message", source: "automation", contactId: d.contactId, title: `${plan[d.schedule].name}: ${d.vars.first_name}`, summary: d.reason, payload: { contactId: d.contactId, channel, body, subject },
         });
         waiting++;
       } else await queueMessage(tx, loc, { contactId: d.contactId, channel, body, subject, sentBy: null, sendAt: now, now });
@@ -71,7 +73,7 @@ export async function runFollowups(locationId: string, now = new Date()): Promis
 }
 
 async function findDue(tx: Tx, loc: Loc, s: ChannelSettings, on: Set<ScheduleId>, now: Date) {
-  const due: Due[] = [], missed: Missed[] = [];
+  const due: Due[] = [], missed: Missed[] = [], plan = schedules(loc.company);
   const doneFor = async (keys: string[]) => new Set((await tx<{ k: string }[]>`select dedupe_key as k from followup_sends where location_id = ${loc.id} and dedupe_key = any(${keys})`).map((r) => r.k));
   const first = (r: Any) => r.first_name ?? "there";
   const byDays = async (schedule: "new_lead" | "quote", rows: Any[], vars: (r: Any) => Record<string, string>) => {
@@ -82,7 +84,7 @@ async function findDue(tx: Tx, loc: Loc, s: ChannelSettings, on: Set<ScheduleId>
       const next = dueStep(days, r.start, now, (i) => done.has(key(r, i)));
       if (!next) continue;
       for (const i of next.missed) missed.push({ schedule, step: i, key: key(r, i), contactId: r.contact_id });
-      if (next.step >= 0) due.push({ schedule, step: next.step, key: key(r, next.step), contactId: r.contact_id, vars: { first_name: first(r), ...vars(r) }, reason: `${SCHEDULES[schedule].name}, ${SCHEDULES[schedule].steps[next.step].label.toLowerCase()}.` });
+      if (next.step >= 0) due.push({ schedule, step: next.step, key: key(r, next.step), contactId: r.contact_id, vars: { first_name: first(r), ...vars(r) }, reason: `${plan[schedule].name}, ${plan[schedule].steps[next.step].label.toLowerCase()}.` });
     }
   };
 
@@ -95,7 +97,7 @@ async function findDue(tx: Tx, loc: Loc, s: ChannelSettings, on: Set<ScheduleId>
     for (const r of rows) {
       const step = dueVisitStep(r.booked_at, r.starts_at, now, (i) => done.has(key(r, i)));
       if (step === null) continue;
-      due.push({ schedule: "water_test", step, key: key(r, step), contactId: r.contact_id, reason: `Water test ${fmt(r.starts_at, { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.`,
+      due.push({ schedule: "water_test", step, key: key(r, step), contactId: r.contact_id, reason: `${words(loc.company).Visit} ${fmt(r.starts_at, { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.`,
         vars: { first_name: first(r), time: fmt(r.starts_at, { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), clock: fmt(r.starts_at, { hour: "numeric", minute: "2-digit" }) } });
     }
   }

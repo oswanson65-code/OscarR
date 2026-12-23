@@ -4,6 +4,7 @@ import { canMessage, fillTemplate, inQuietHours, nextSendTime, pickChannel, type
 import { replayable } from "@/lib/ai/chat";
 import { TOOLS, toolDefinitions, toolsFor } from "@/lib/ai/tools";
 import { ROLE_PERMISSIONS } from "@/lib/auth/permissions";
+import { STEADY } from "../support/db";
 
 const blank: ScoreSignals = {
   inboundTexts: [], concerns: null, postalCode: null, serviceZips: [], inboundLast30d: 0, repliedAfterOutreach: false,
@@ -105,7 +106,7 @@ describe("Steady AI plumbing", () => {
   });
 
   it("builds valid tool definitions with object schemas", () => {
-    for (const d of toolDefinitions(TOOLS)) {
+    for (const d of toolDefinitions(TOOLS, STEADY)) {
       expect(d.name).toMatch(/^[a-z_]+$/);
       expect(d.description.length).toBeGreaterThan(20);
       expect((d.input_schema as { type: string }).type).toBe("object");

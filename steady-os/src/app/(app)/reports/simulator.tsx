@@ -1,4 +1,5 @@
 "use client";
+import { useCompany } from "@/components/company";
 import { useMemo, useState } from "react";
 import { Card, CardBody, CardHeader, CardTitle, Input, Label } from "@/components/ui/basic";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ const usd = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-US"
 const n0 = (n: number) => Math.round(n).toLocaleString("en-US");
 
 export function GrowthSimulator({ actual }: { actual: Actual }) {
+  const { t } = useCompany();
   const [i, setI] = useState<SimInput>(SIM_DEFAULTS);
   const [target, setTarget] = useState(100000);
   const out = useMemo(() => simulate(i), [i]);
@@ -45,7 +47,7 @@ export function GrowthSimulator({ actual }: { actual: Actual }) {
           <Money label="Direct cost per installation" value={i.directCostPerInstall} onChange={set("directCostPerInstall")} />
           <Money label="Monthly overhead" value={i.monthlyOverhead} onChange={set("monthlyOverhead")} />
           <Slider label="Cost per lead" value={i.costPerLead} min={5} max={200} step={1} display={usd(i.costPerLead)} onChange={set("costPerLead")} />
-          <Slider label="Water test booking rate" value={i.bookingRate} min={0} max={1} step={0.01} display={`${Math.round(i.bookingRate * 100)}%`} onChange={set("bookingRate")} />
+          <Slider label={t("Water test booking rate")} value={i.bookingRate} min={0} max={1} step={0.01} display={`${Math.round(i.bookingRate * 100)}%`} onChange={set("bookingRate")} />
           <Slider label="Appointment show rate" value={i.showRate} min={0} max={1} step={0.01} display={`${Math.round(i.showRate * 100)}%`} onChange={set("showRate")} />
           <Slider label="Sales closing rate" value={i.closeRate} min={0} max={1} step={0.01} display={`${Math.round(i.closeRate * 100)}%`} onChange={set("closeRate")} />
         </div>

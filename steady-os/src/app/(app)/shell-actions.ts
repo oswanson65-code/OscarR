@@ -21,14 +21,14 @@ export async function signOut() {
   redirect("/login");
 }
 
-export type NotificationItem = { id: string; title: string; body: string | null; link: string | null; createdAt: string; read: boolean };
+export type NotificationItem = { id: string; title: string; body: string | null; link: string | null; createdAt: string; read: boolean; locationId: string | null };
 
 export async function listNotifications(): Promise<NotificationItem[]> {
   const ctx = await getAppContext();
   if (!ctx) return [];
-  const rows = await withUser(ctx.userId, (tx) => tx<{ id: string; title: string; body: string | null; link: string | null; created_at: Date; read_at: Date | null }[]>`
-    select id, title, body, link, created_at, read_at from notifications order by created_at desc limit 30`);
-  return rows.map((r) => ({ id: r.id, title: r.title, body: r.body, link: r.link, createdAt: r.created_at.toISOString(), read: !!r.read_at }));
+  const rows = await withUser(ctx.userId, (tx) => tx<{ id: string; title: string; body: string | null; link: string | null; created_at: Date; read_at: Date | null; location_id: string | null }[]>`
+    select id, title, body, link, created_at, read_at, location_id from notifications order by created_at desc limit 30`);
+  return rows.map((r) => ({ id: r.id, title: r.title, body: r.body, link: r.link, createdAt: r.created_at.toISOString(), read: !!r.read_at, locationId: r.location_id }));
 }
 
 export async function markAllNotificationsRead() {

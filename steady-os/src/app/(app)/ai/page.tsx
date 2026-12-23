@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { requirePage } from "@/lib/auth/context";
+import { requireFeature, requirePage } from "@/lib/auth/context";
+import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
 import { aiConfigured } from "@/lib/ai/provider";
 import { threadForDisplay, type DisplayMessage } from "@/lib/ai/history";
@@ -10,12 +11,13 @@ import { ago } from "@/lib/server/format";
 import { cn } from "@/lib/ui/cn";
 import { ThreadSearch, ThreadMenu } from "./client";
 
-export const metadata = { title: "Steady AI" };
+export const generateMetadata = async () => ({ title: say("Steady AI", (await requirePage()).company) });
 
 type ThreadRow = { id: string; title: string; updated_at: Date; snippet: string | null };
 
 export default async function SteadyAiPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const ctx = await requirePage("ai.use");
+  requireFeature(ctx, "ai");
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().slice(0, 100);
   const selected = sp.thread && /^[0-9a-f-]{36}$/.test(sp.thread) ? sp.thread : null;
@@ -45,10 +47,10 @@ export default async function SteadyAiPage({ searchParams }: { searchParams: Pro
   if (!aiConfigured()) {
     return (
       <div>
-        <PageHeader title="Steady AI" />
+        <PageHeader title={say("Steady AI", ctx.company)} />
         <EmptyState
-          title="Steady AI is not set up yet"
-          body="It needs an Anthropic API key in the Vercel settings (ANTHROPIC_API_KEY). The setup guide explains each step. Everything else in Steady CRM keeps working without it."
+          title={say("Steady AI is not set up yet", ctx.company)}
+          body={say("It needs an Anthropic API key in the Vercel settings (ANTHROPIC_API_KEY). The setup guide explains each step. Everything else in Steady CRM keeps working without it.", ctx.company)}
           action={ctx.permissions.has("integrations.manage") ? <Button asChild variant="secondary"><Link href="/integrations">Open Integrations</Link></Button> : undefined}
         />
       </div>
@@ -80,7 +82,7 @@ export default async function SteadyAiPage({ searchParams }: { searchParams: Pro
       </aside>
       <section className="min-w-0 flex-1">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h1 className="truncate text-xl font-semibold tracking-tight">{title ?? "Steady AI"}</h1>
+          <h1 className="truncate text-xl font-semibold tracking-tight">{title ?? say("Steady AI", ctx.company)}</h1>
           <Link href="/ai" className="text-[13px] text-primary hover:underline lg:hidden">New conversation</Link>
         </div>
         <div className="mx-auto max-w-3xl">

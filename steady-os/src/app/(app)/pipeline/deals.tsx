@@ -30,7 +30,7 @@ export function NewDealButton({ stages, people }: { stages: { id: string; name: 
   );
 }
 
-const REASONS = ["Too expensive", "Chose someone else", "Not ready yet", "Could not reach them", "Water was fine", "Renting or moving"];
+const REASONS = ["Too expensive", "Chose someone else", "Not ready yet", "Could not reach them", "They did not need it", "Renting or moving"];
 export function DealFields({ id, value, owner, people, onDone }: { id: string; value: number; owner: string | null; people: Person[]; onDone: () => void }) {
   const [v, setV] = useState({ value: String(value || ""), owner });
   const [reason, setReason] = useState("");
