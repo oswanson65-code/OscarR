@@ -15,7 +15,7 @@ export type Answer = { id: string; slug: string; title: string; data: Data; stat
 export type Price = { id: string; name: string; description: string | null; category: string | null; price: number };
 type Script = { title: string; body: string; status: Status; slug: string };
 type Product = { slug: string; title: string; explain: string; status: Status; specs: string[]; best: string; limits: string[]; install: string[]; upkeep: string[]; category: string };
-type State = Call & { step: string; name: string; words: string; picked: string[] };
+type State = Call & { step: string; name: string; words: string; picked: string[]; reviewed?: boolean };
 
 const STEPS = [["open", "Open"], ["discover", "Discover"], ["water", "Water"], ["home", "Home"], ["fit", "Recommend"], ["price", "Price"], ["close", "Next step"], ["after", "Follow up"]] as const;
 const WANT = { city: [["taste", "Chlorine taste or smell"], ["spots", "Spots or scale"], ["drink", "Better drinking water"], ["grit", "Grit or cloudy water"]], well: [["iron", "Orange, brown or black stains"], ["sulfur", "Rotten-egg smell"], ["spots", "Spots or scale"], ["ph", "Blue-green stains"], ["grit", "Grit or cloudy water"], ["drink", "Better drinking water"]] } as const;
@@ -123,7 +123,9 @@ export function SalesCall({ answers, scripts, products, prices, rep, edit, start
       {r.checks.length > 0 && <div><h3 className="mb-1 text-[14px] font-medium">Check</h3><ul className="list-disc space-y-1 pl-5 text-[14px]">{r.checks.map((m) => <li key={m}>{m}</li>)}</ul></div>}
       {r.facts.length > 0 && <div><h3 className="mb-1 text-[14px] font-medium">Based on</h3><ul className="space-y-1 text-[14px] text-muted">{r.facts.map((m) => <li key={m}>{m}</li>)}</ul></div>}
       <Compare products={products} chosen={r.items.map((i) => i.id)} /></>,
-    price: <>{r.outcome !== "ready" && <p className="border-l-2 border-warning pl-4 text-[14px]">{out.label}. Don’t give a price until that’s settled.</p>}{say("call-price")}
+    price: r.outcome === "testing" || r.outcome === "info" || r.stop ? <div className="space-y-3"><p className="border-l-2 border-warning pl-4 text-[15px]">{out.label}. No price yet. Tell them what you need to find out, and why.</p>{r.missing.length > 0 && <ul className="list-disc space-y-1 pl-5 text-[14.5px]">{r.missing.map((m) => <li key={m}>{m}</li>)}</ul>}</div>
+      : r.outcome === "review" && !c.reviewed ? <div className="space-y-3"><p className="border-l-2 border-warning pl-4 text-[15px]">{out.label}. Tell them you’ll confirm it and call back with the price.</p><label className="flex min-h-11 items-center gap-2.5 text-[14.5px]"><input type="checkbox" className="size-5" checked={false} onChange={() => set({ reviewed: true })} /> My manager has reviewed this home and approved the system</label></div>
+      : <>{say("call-price")}
       {prices === null ? <p className="text-[14px] text-muted">Your role doesn’t include prices. Ask your manager.</p> : prices.length === 0 ? <p className="text-[14px] text-muted">No approved prices have been added yet. Ask Oscar before you quote.</p> : <div><ul className="divide-y border-y">{prices.map((p) => <li key={p.id}><label className="flex min-h-11 cursor-pointer items-center gap-3 py-1.5 text-[14.5px]"><input type="checkbox" className="size-5" checked={c.picked.includes(p.id)} onChange={() => set({ picked: c.picked.includes(p.id) ? c.picked.filter((x) => x !== p.id) : [...c.picked, p.id] })} /><span className="min-w-0 flex-1">{p.name}</span><span className="tabular">{usd(p.price)}</span></label></li>)}</ul>
         {priced.length > 0 && <p className="flex justify-between py-3 text-[16px] font-semibold"><span>Total before tax</span><span className="tabular">{usd(priced.reduce((s, p) => s + p.price, 0))}</span></p>}<p className="text-[13px] text-muted">From the price book. Write the estimate itself in Flyra.</p></div>}</>,
     close: say("call-close"), after: <>{say("call-after")}<Button variant="secondary" onClick={() => void copy()}><Copy /> Copy the call notes</Button></>,
@@ -135,7 +137,7 @@ export function SalesCall({ answers, scripts, products, prices, rep, edit, start
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
         <aside className="lg:order-2 lg:sticky lg:top-20 lg:self-start"><Objections answers={answers} /></aside>
         <div className="min-w-0">
-          <nav aria-label="Parts of the call" className="-mx-4 mb-5 flex gap-1 overflow-x-auto border-b px-4 md:mx-0 md:px-0">{STEPS.map(([s, l]) => <button key={s} aria-current={c.step === s ? "step" : undefined} onClick={() => set({ step: s })} className={cn("-mb-px h-11 shrink-0 border-b-2 px-2.5 text-[14px]", c.step === s ? "border-primary font-medium text-primary" : "border-transparent text-muted hover:text-foreground")}>{l}</button>)}</nav>
+          <nav aria-label="Parts of the call" className="-mx-4 mb-5 flex overflow-x-auto border-b px-4 md:mx-0 md:px-0">{STEPS.map(([s, l]) => <button key={s} aria-current={c.step === s ? "step" : undefined} onClick={() => set({ step: s })} className={cn("-mb-px h-11 shrink-0 border-b-2 px-2.5 text-[14px]", c.step === s ? "border-primary font-medium text-primary" : "border-transparent text-muted hover:text-foreground")}>{l}</button>)}</nav>
           <div className="space-y-5">{steps[c.step]}</div>
           <div className="mt-7 flex justify-between gap-2">{at > 0 ? <Button variant="secondary" onClick={() => set({ step: STEPS[at - 1][0] })}><ArrowLeft /> {STEPS[at - 1][1]}</Button> : <span />}{at < STEPS.length - 1 && <Button onClick={() => set({ step: STEPS[at + 1][0] })}>{STEPS[at + 1][1]} <ArrowRight /></Button>}</div>
         </div>

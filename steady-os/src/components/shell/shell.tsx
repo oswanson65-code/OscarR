@@ -193,7 +193,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
             <span>{hq ? "Search procedures, answers, files, customers" : "Search customers, jobs, invoices or pages"}</span>
             <kbd className="ml-auto rounded-md border bg-surface-muted px-1.5 py-0.5 font-sans text-[11px]">⌘K</kbd>
           </button>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex items-center gap-0.5 sm:gap-1">
             <button onClick={() => setPaletteOpen(true)} className="rounded-full p-2.5 text-muted hover:bg-surface-muted hover:text-foreground md:hidden" aria-label="Search">
               <Search className="size-[18px]" />
             </button>
@@ -208,7 +208,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
               </button>
             )}
             {hq && !aiEnabled && pathname !== "/ask" && (
-              <Link href="/ask" className="mr-1 flex h-9 items-center gap-1.5 rounded-full border bg-surface px-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary-soft sm:px-3.5" aria-label="Ask Steady">
+              <Link href="/ask" className="sm:mr-1 flex h-9 items-center gap-1.5 rounded-full border bg-surface px-2.5 text-[13px] font-medium text-primary transition-colors hover:bg-primary-soft sm:px-3.5" aria-label="Ask Steady">
                 <CircleHelp className="size-4" /><span className="hidden sm:inline">Ask Steady</span>
               </Link>
             )}

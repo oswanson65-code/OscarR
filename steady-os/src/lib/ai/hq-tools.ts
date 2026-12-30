@@ -40,7 +40,7 @@ export const HQ_TOOLS: AiTool[] = [
     description: "The training of the person asking: required courses, lessons finished, lessons waiting for a manager's sign-off, what is next and what is due.",
     permissions: ["hq.view"], kind: "read", schema: z.object({}),
     async run(_i, { tx, ctx }) {
-      const mine = (await courses(tx, ctx, { id: ctx.userId, roles: ctx.roles })).filter((c) => c.required || c.done > 0);
+      const mine = (await courses(tx, ctx, { id: ctx.userId, roles: ctx.roles })).filter((c) => c.required);
       return { data: mine.map((c) => ({ course: c.title, done: c.done, lessons: c.lessons.length, due: c.due, next: c.lessons.find((l) => !l.done && !l.waiting)?.title ?? null, waiting_for_signoff: c.lessons.filter((l) => l.waiting).map((l) => l.title), href: `/learn/${c.slug}` })), summary: `${mine.length} courses`, count: mine.length };
     },
   },

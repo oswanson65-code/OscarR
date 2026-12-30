@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requirePage } from "@/lib/auth/context";
 import { withUser } from "@/lib/db";
 import { waiting } from "@/lib/hq/data";
-import { DEPT_IDS, DEPTS, hrefFor, KINDS } from "@/lib/hq/types";
+import { DEPTS, hrefFor, KINDS } from "@/lib/hq/types";
 import { AnswerForm, ApproveList, DecideButtons, StarterButton, StatusButtons } from "@/components/hq/actions";
 import { Block, longDay, None } from "@/components/hq/parts";
 import { PageHeader } from "@/components/ui/basic";
@@ -13,7 +13,9 @@ export const metadata = { title: "Review" };
 export default async function Review() {
   const ctx = await requirePage("hq.approve");
   const w = await withUser(ctx.userId, (tx) => waiting(tx, ctx));
-  const groups = DEPT_IDS.flatMap((d) => Object.keys(KINDS).map((k) => ({ name: `${DEPTS[d]}: ${KINDS[k as keyof typeof KINDS].plural.toLowerCase()}`, items: w.review.filter((i) => i.department === d && i.kind === k).map((i) => ({ id: i.id, title: i.title, detail: i.summary, href: hrefFor(i) })) }))).filter((g) => g.items.length);
+  // Sales, installs and operations first: approving those puts the most people to work.
+  const order = ["sales", "installations", "operations", "care", "company", "marketing", "hiring", "locations"] as const;
+  const groups = order.map((d) => ({ name: DEPTS[d], items: w.review.filter((i) => i.department === d).map((i) => ({ id: i.id, title: i.title, detail: [KINDS[i.kind].label, i.summary].filter(Boolean).join(" · "), gap: i.gap, href: hrefFor(i) })) })).filter((g) => g.items.length);
   return (
     <div className="mx-auto max-w-3xl space-y-9">
       <PageHeader title="Review" actions={ctx.permissions.has("hq.founder") && w.review.length === 0 ? <StarterButton /> : undefined} />

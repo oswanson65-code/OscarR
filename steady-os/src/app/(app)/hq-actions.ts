@@ -55,8 +55,9 @@ export async function saveItem(input: SaveInput): Promise<Result> {
     if (c.file_path) {
       if (!c.file_path.startsWith(`${ctx.organization.id}/`) || !(await fileExists(c.file_path))) throw new FlowError("The file didn't finish uploading. Try it again.");
     }
-    const content = { ...c, file_type: c.file_name ? fileType(c.file_name) : null };
     const mode = z.enum(["draft", "submit", "publish"]).parse(input.mode);
+    // Publishing from the editor means its gaps have been filled in.
+    const content = { ...c, tags: mode === "publish" ? c.tags?.filter((t) => t !== "needs-details") : c.tags, file_type: c.file_name ? fileType(c.file_name) : null };
     const r = await withUser(ctx.userId, async (tx) => {
       const [r] = await tx<{ r: { id: string; slug: string; state: string } }[]>`
       select hq_save(${ctx.organization.id}, ${input.local || input.base ? ctx.location.id : null}, ${input.id ? uuid.parse(input.id) : null}, ${input.base ? uuid.parse(input.base) : null}, ${tx.json(content as never)}, ${mode}, ${short(1000).parse(input.note ?? "")}, ${!!input.ack}) as r`;

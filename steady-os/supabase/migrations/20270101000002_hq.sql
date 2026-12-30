@@ -505,6 +505,13 @@ language sql stable security definer set search_path = public as $$
   group by p.id order by 2
 $$;
 
+-- A teammate's name, for "assigned to" and "suggested by". Only within a company you both work for. Never an email address.
+create or replace function public.hq_name(p_profile uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select coalesce(nullif(trim(p.full_name), ''), split_part(p.email::text, '@', 1)) from profiles p
+  where p.id = p_profile and exists (select 1 from memberships t join memberships m on m.organization_id = t.organization_id where t.profile_id = p.id and m.profile_id = auth.uid() and m.active)
+$$;
+
 -- Who has to read a document, and who has.
 create or replace function public.hq_readers(p_item uuid) returns table (id uuid, name text, version int, at timestamptz)
 language sql stable security definer set search_path = public as $$

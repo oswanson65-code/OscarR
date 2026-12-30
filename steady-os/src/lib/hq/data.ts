@@ -90,9 +90,9 @@ export type Work = {
   depends_on: string[]; item_ids: string[]; evidence: string; blocker: string; needs_approval: boolean; approved_at: Date | null; approver: string | null; answer: string; created_at: Date; location_id: string | null; by: string | null;
 };
 export const work = (tx: Tx, ctx: AppContext, where: ReturnType<Tx>, limit = 200) => tx<Work[]>`
-  select w.id, w.kind, w.title, w.detail, w.status, w.level, w.owner_id, coalesce(o.full_name, o.email::text) as owner, w.due_on::text, w.department, w.parent_id, pa.title as parent, w.section, w.critical, w.depends_on,
-    w.item_ids, w.evidence, w.blocker, w.needs_approval, w.approved_at, coalesce(ap.full_name, ap.email::text) as approver, w.answer, w.created_at, w.location_id, coalesce(cb.full_name, cb.email::text) as by
-  from hq_work w left join profiles o on o.id = w.owner_id left join profiles ap on ap.id = w.approved_by left join profiles cb on cb.id = w.created_by left join hq_work pa on pa.id = w.parent_id
+  select w.id, w.kind, w.title, w.detail, w.status, w.level, w.owner_id, hq_name(w.owner_id) as owner, w.due_on::text, w.department, w.parent_id, pa.title as parent, w.section, w.critical, w.depends_on,
+    w.item_ids, w.evidence, w.blocker, w.needs_approval, w.approved_at, hq_name(w.approved_by) as approver, w.answer, w.created_at, w.location_id, hq_name(w.created_by) as by
+  from hq_work w left join hq_work pa on pa.id = w.parent_id
   where w.organization_id = ${ctx.organization.id} and ${where} order by w.position, w.created_at limit ${limit}` as unknown as Promise<Work[]>;
 
 export const myTasks = (tx: Tx, ctx: AppContext) => work(tx, ctx, tx`w.owner_id = ${ctx.userId} and w.status in ('open', 'doing', 'blocked') and w.kind in ('task', 'step', 'project', 'decision', 'question')`)
@@ -105,9 +105,9 @@ export const people = (tx: Tx, ctx: AppContext) => tx<Person[]>`select * from hq
 export async function waiting(tx: Tx, ctx: AppContext) {
   const all = ctx.permissions.has("hq.standards");
   const [review, changes, overdue, stale, questions] = await Promise.all([
-    tx<ItemRow[]>`select ${COLS(tx)} from hq_items i ${SHELF(tx, ctx)} where ${here(tx, ctx)} and i.status = 'review' ${all ? tx`` : tx`and i.location_id is not null`} order by i.department, i.kind, i.title`,
+    tx<(ItemRow & { gap: boolean })[]>`select ${COLS(tx)}, 'needs-details' = any(i.tags) as gap from hq_items i ${SHELF(tx, ctx)} where ${here(tx, ctx)} and i.status = 'review' ${all ? tx`` : tx`and i.location_id is not null`} order by i.department, i.kind, i.title`,
     tx<{ id: string; note: string; created_at: Date; by: string | null; title: string; slug: string; kind: Kind; content: Record<string, unknown> }[]>`
-      select v.id, v.note, v.created_at, coalesce(p.full_name, p.email::text) as by, i.title, i.slug, i.kind, v.content from hq_versions v join hq_items i on i.id = v.item_id left join profiles p on p.id = v.created_by
+      select v.id, v.note, v.created_at, hq_name(v.created_by) as by, i.title, i.slug, i.kind, v.content from hq_versions v join hq_items i on i.id = v.item_id
       where v.state = 'proposed' and ${here(tx, ctx)} ${all ? tx`` : tx`and i.location_id is not null`} order by v.created_at`,
     tx<ItemRow[]>`select ${COLS(tx)} from hq_items i ${SHELF(tx, ctx)} where ${here(tx, ctx)} and i.status = 'approved' and i.review_days is not null
       and coalesce(i.reviewed_at, i.updated_at) + make_interval(days => i.review_days) < now() ${all ? tx`` : tx`and i.location_id is not null`} order by i.reviewed_at`,

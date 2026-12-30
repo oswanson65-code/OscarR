@@ -19,7 +19,7 @@ export default async function Team() {
     for (const p of team) { const c = (await courses(tx, ctx, p)).filter((x) => x.required); rows.push({ p, all: c.reduce((s, x) => s + x.lessons.length, 0), done: c.reduce((s, x) => s + x.done, 0) }); }
     return {
       rows, all: await courses(tx, ctx, { id: ctx.userId, roles: ctx.roles }),
-      sign: await tx<{ item: string; title: string; person: string; name: string; practice: string | null }[]>`select i.id as item, i.title, p.id as person, coalesce(p.full_name, p.email::text) as name, i.data->>'practice' as practice from hq_progress g join hq_items i on i.id = g.item_id join profiles p on p.id = g.profile_id
+      sign: await tx<{ item: string; title: string; person: string; name: string; practice: string | null }[]>`select i.id as item, i.title, g.profile_id as person, hq_name(g.profile_id) as name, i.data->>'practice' as practice from hq_progress g join hq_items i on i.id = g.item_id
         where ${here(tx, ctx)} and (i.data->>'practical')::boolean and g.passed_at is not null and g.signoff_at is null and g.profile_id <> ${ctx.userId} order by g.passed_at`,
       roles: await tx<RoleDoc[]>`select i.slug, i.title, i.data from hq_items i where ${here(tx, ctx)} and i.kind = 'role' and i.status <> 'archived' order by (i.data->>'order')::int`,
     };

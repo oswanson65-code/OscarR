@@ -17,7 +17,7 @@ export default async function Ask({ searchParams }: { searchParams: Promise<{ q?
   const ai = aiConfigured() && ctx.permissions.has("ai.use") && ctx.company.features.ai;
   const hits = q ? await withUser(ctx.userId, async (tx) => {
     const h = await find(tx, ctx, q, { limit: 8, approved: true });
-    const more = h.length ? await tx<{ id: string; data: Data; reviewed_at: Date | null; owner: string | null }[]>`select i.id, i.data, i.reviewed_at, coalesce(p.full_name, p.email::text) as owner from hq_items i left join profiles p on p.id = i.owner_id where i.id = any(${h.map((x) => x.id)}::uuid[])` : [];
+    const more = h.length ? await tx<{ id: string; data: Data; reviewed_at: Date | null; owner: string | null }[]>`select i.id, i.data, i.reviewed_at, hq_name(i.owner_id) as owner from hq_items i where i.id = any(${h.map((x) => x.id)}::uuid[])` : [];
     return h.map((x) => ({ ...x, ...more.find((m) => m.id === x.id)! }));
   }) : [];
   return (

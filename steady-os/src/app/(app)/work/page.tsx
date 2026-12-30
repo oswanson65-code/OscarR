@@ -16,7 +16,7 @@ export default async function MyWork({ searchParams }: { searchParams: Promise<{
     const tasks = await myTasks(tx, ctx);
     return {
       tasks, docs: await named(tx, tasks.flatMap((t) => t.item_ids)), read: await toRead(tx, ctx), today: await localToday(tx, ctx.location.id), team: manage ? await people(tx, ctx) : [],
-      courses: (await courses(tx, ctx, { id: ctx.userId, roles: ctx.roles })).filter((c) => (c.required || c.done > 0) && c.lessons.length), saved: await library(tx, ctx, { show: "saved" }), recent: (await library(tx, ctx, { show: "recent" })).slice(0, 8),
+      courses: (await courses(tx, ctx, { id: ctx.userId, roles: ctx.roles })).filter((c) => c.required && c.lessons.length), saved: await library(tx, ctx, { show: "saved" }), recent: (await library(tx, ctx, { show: "recent" })).slice(0, 8),
       asked: await work(tx, ctx, tx`w.created_by = ${ctx.userId} and w.kind = 'question' and w.level = 'managers' and w.created_at > now() - interval '60 days'`, 10),
       given: manage ? (await work(tx, ctx, tx`w.created_by = ${ctx.userId} and w.owner_id is not null and w.owner_id <> ${ctx.userId} and w.kind in ('task', 'project') and w.status in ('open', 'doing', 'blocked')`)) : [],
       role: await tx<{ slug: string; title: string; data: Data }[]>`select slug, title, data from hq_items where organization_id = ${ctx.organization.id} and kind = 'role' and status = 'approved' and data->>'for' = any(${ctx.roles})`,

@@ -118,6 +118,11 @@ describe("work", () => {
     await withUser(u.ops, (tx) => tx`update hq_work set status = 'done' where id = ${task}`);
     await expect(withUser(u.ops, (tx) => tx`update hq_work set title = 'x' where id = ${task}`)).rejects.toThrow(denied);
   });
+  it("tells teammates each other’s names, and tells another company nothing", async () => {
+    const name = (w: string) => withUser(u[w], (tx) => tx`select hq_name(${u.rep}) as n`).then((r) => r[0].n);
+    for (const w of ["ops", "tech", "owner"]) { expect(await name(w)).toBeTruthy(); expect(await name(w)).not.toContain("@"); }
+    expect(await name("stranger")).toBeNull();
+  });
   it("lets anyone ask a question but not hand out work", async () => {
     const q = await add("sub", { kind: "question", title: "Which valve grease?" });
     expect(await withUser(u.ops, (tx) => tx`select 1 from hq_work where id = ${q}`)).toHaveLength(1);

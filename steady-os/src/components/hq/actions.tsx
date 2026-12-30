@@ -107,16 +107,17 @@ export function DecideButtons({ id }: { id: string }) {
   return <div className="flex gap-2"><Button size="sm" disabled={pending} onClick={() => run(() => decide(id, true))}>Publish</Button><Button size="sm" variant="secondary" disabled={pending} onClick={() => run(() => decide(id, false))}>Turn down</Button></div>;
 }
 /** Approving a pile at once, one department at a time. */
-export function ApproveList({ groups }: { groups: { name: string; items: { id: string; title: string; detail: string; href: string }[] }[] }) {
+export function ApproveList({ groups }: { groups: { name: string; items: { id: string; title: string; detail: string; gap?: boolean; href: string }[] }[] }) {
   const { pending, run } = useRun();
-  const [off, setOff] = useState<Set<string>>(new Set());
+  // Documents with something missing start unticked, so nobody approves a gap by accident.
+  const [off, setOff] = useState<Set<string>>(() => new Set(groups.flatMap((g) => g.items.filter((i) => i.gap).map((i) => i.id))));
   return (
     <div className="space-y-2">{groups.map((g) => { const on = g.items.filter((i) => !off.has(i.id)); return (
       <details key={g.name} className="group rounded-xl border">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-[14px] font-medium"><span>{g.name}</span><span className="tabular text-muted">{g.items.length}</span></summary>
         <ul className="divide-y border-t px-4">{g.items.map((i) => (
           <li key={i.id} className="flex items-center gap-3 py-2"><input type="checkbox" aria-label={`Include ${i.title}`} checked={!off.has(i.id)} onChange={() => setOff((s) => { const n = new Set(s); if (!n.delete(i.id)) n.add(i.id); return n; })} className="size-4 accent-[var(--primary)]" />
-            <Link href={i.href} className="min-w-0 flex-1 hover:text-primary"><span className="block text-[14px]">{i.title}</span><span className="block truncate text-[12.5px] text-muted">{i.detail}</span></Link></li>))}</ul>
+            <Link href={i.href} className="min-w-0 flex-1 hover:text-primary"><span className="flex items-center gap-2 text-[14px]">{i.title}{i.gap && <Badge tone="warning">Needs your input</Badge>}</span><span className="block truncate text-[12.5px] text-muted">{i.detail}</span></Link></li>))}</ul>
         <div className="flex items-center justify-between gap-3 border-t px-4 py-3"><p className="text-[13px] text-muted">Approving makes these the company’s own words. Read them first.</p><Button size="sm" disabled={pending || !on.length} onClick={() => run(() => setStatus(on.map((i) => i.id), "approved"))}>Approve {on.length}</Button></div>
       </details>); })}</div>
   );
