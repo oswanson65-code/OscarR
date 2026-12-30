@@ -22,6 +22,13 @@ export async function locationForNumber(tx: Tx, phone: string): Promise<Loc | nu
 const STOP = /^(stop|stopall|stop all|unsubscribe|cancel|end|quit|revoke|optout|opt out)[.!]*$/i;
 const START = /^(start|unstop|yes start)[.!]*$/i;
 
+/** Acts on STOP and START in a text that reached us another way. */
+export async function noteKeyword(tx: Tx, contactId: string, body: string) {
+  const word = body.trim();
+  if (STOP.test(word)) await optOut(tx, contactId, "stop_keyword", { text: word.slice(0, 40) });
+  else if (START.test(word)) await optIn(tx, contactId, { text: word.slice(0, 40) });
+}
+
 async function logInbound(tx: Tx, loc: Loc, m: { contactId: string; channel: "sms" | "call"; body: string | null; status: string; sid: string }) {
   const conv = await ensureConversation(tx, loc.id, null, m.contactId);
   const [row] = await tx<{ id: string }[]>`insert into messages (location_id, conversation_id, contact_id, channel, direction, body, status, sent_at, provider, provider_id)

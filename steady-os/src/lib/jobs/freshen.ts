@@ -1,5 +1,6 @@
 import "server-only";
 import { withSystem } from "@/lib/db";
+import { startSync } from "@/lib/flyra/sync";
 import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
 
 /**
@@ -8,6 +9,7 @@ import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
  * update claims the slot, so many open tabs still cause one refresh.
  */
 export async function freshenLocation(locationId: string) {
+  await startSync(locationId); // Flyra keeps its own, shorter clock
   const claimed = await withSystem(async (tx) => {
     const actions = await tx`update locations set freshened_at = now()
       where id = ${locationId} and (freshened_at is null or freshened_at < now() - interval '10 minutes') returning id`;

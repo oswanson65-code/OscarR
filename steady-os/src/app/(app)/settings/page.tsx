@@ -12,6 +12,7 @@ import { sanitizeWeights, SCORE_FACTORS } from "@/lib/scoring/lead-score";
 import { loadSettings } from "@/lib/backoffice/settings";
 import { team } from "@/lib/backoffice/queries";
 import { env } from "@/lib/env";
+import { flyraOn } from "@/lib/flyra/client";
 import { loadChannels, resendReady, twilioReady } from "@/lib/own/settings";
 import { loadFields } from "@/lib/company/load";
 import { CompanyForm } from "./company-form";
@@ -59,7 +60,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       }
       case "company": return { kind: "company" as const, fields: await loadFields(tx, ctx.organization.id) };
       case "office": return { kind: "office" as const, s: await loadSettings(tx, loc) };
-      case "channels": return { kind: "channels" as const, s: await loadChannels(tx, loc), people: await team(tx, loc) };
+      case "channels": return { kind: "channels" as const, s: await loadChannels(tx, loc), people: await team(tx, loc), flyra: await flyraOn(tx, loc) };
       case "leads": {
         const [page] = await withSystem((sys) => sys<{ name: string; id: string; last: Date | null; error: string | null }[]>`select page_name as name, page_id as id, last_lead_at as last, last_error as error from meta_pages where location_id = ${loc}`);
         return { kind: "leads" as const, s: await loadChannels(tx, loc), page: page ? { name: page.name, id: page.id, lastLead: page.last ? ago(page.last) : null, error: page.error } : null };
@@ -158,7 +159,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {data.kind === "office" && <OfficeForm s={data.s} />}
 
       {data.kind === "channels" && (
-        <ChannelsForm s={data.s} people={data.people} appUrl={env().APP_URL.replace(/\/$/, "")} ready={{ twilio: twilioReady(), resend: resendReady() }}
+        <ChannelsForm s={data.s} people={data.people} appUrl={env().APP_URL.replace(/\/$/, "")} ready={{ twilio: twilioReady(), resend: resendReady(), flyra: data.flyra }}
           suggestedSlug={ctx.organization.brand.displayName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) ?? ""} />
       )}
 

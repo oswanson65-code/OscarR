@@ -8,6 +8,7 @@ import { requireAction } from "@/lib/auth/context";
 import { withSystem, withUser } from "@/lib/db";
 import { audit, fail, refresh, visitor, type Result } from "@/lib/backoffice/action";
 import { advanceDeal, FlowError, newToken } from "@/lib/backoffice/flow";
+import { flyraOn } from "@/lib/flyra/client";
 import { normalizePhone } from "@/lib/ghl/mappers";
 import { connectNumber } from "@/lib/messaging/twilio";
 import { bookOnline, busyTimes, cancelVisit, lockCalendar } from "@/lib/own/booking";
@@ -22,7 +23,7 @@ const text = z.string().trim().max(600, "Keep each message under 600 characters"
 const whole = (min: number, max: number, what: string) => z.coerce.number({ message: `Enter ${what}` }).int(`Use a whole number for ${what}`).min(min, `Enter ${what} of at least ${min}`).max(max, `Enter ${what} of at most ${max}`);
 
 const channelsSchema = z.object({
-  smsVia: z.enum(["gohighlevel", "twilio"]), emailVia: z.enum(["gohighlevel", "resend"]), phoneNumber: usPhone("the business number"), forwardTo: usPhone("the cell number"), missedCallText: text,
+  smsVia: z.enum(["gohighlevel", "twilio", "flyra"]), emailVia: z.enum(["gohighlevel", "resend"]), phoneNumber: usPhone("the business number"), forwardTo: usPhone("the cell number"), missedCallText: text,
   emailFrom: z.string().trim().max(200).refine((v) => v === "" || /^([^<>"]+<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/.test(v), "Enter the sending address like Company <hello@example.com>"),
   emailReplyTo: z.union([z.literal(""), z.string().trim().email("Enter a valid reply address")]), mailingAddress: z.string().trim().max(300),
   bookingOn: z.boolean(), bookingSlug: z.string().trim().toLowerCase().max(60).refine((v) => v === "" || /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) && v.length >= 3, "Use letters, numbers and dashes for the booking address"),
@@ -39,6 +40,7 @@ export async function saveChannels(input: z.input<typeof channelsSchema>): Promi
     const v = channelsSchema.parse(input);
     if (v.smsVia === "twilio" && !twilioReady()) throw new FlowError("Texts can't move to Twilio until the Twilio account keys are added.");
     if (v.smsVia === "twilio" && !v.phoneNumber) throw new FlowError("Enter your Twilio number before moving texts to it.");
+    if (v.smsVia === "flyra" && !(await withSystem((tx) => flyraOn(tx, ctx.location.id)))) throw new FlowError("Connect Flyra on the Integrations page before moving texts to it.");
     if (v.emailVia === "resend" && !resendReady()) throw new FlowError("Email can't move to Resend until the Resend key is added.");
     if (v.emailVia === "resend" && (!v.emailFrom || !v.mailingAddress)) throw new FlowError("Email needs a sending address and your mailing address. The law requires the mailing address on business email.");
     if (v.bookingOn && !v.bookingSlug) throw new FlowError("Choose a web address for the booking page.");

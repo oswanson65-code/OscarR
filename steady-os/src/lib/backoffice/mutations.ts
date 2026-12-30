@@ -15,6 +15,8 @@ import { fillTemplate } from "@/lib/followup/compliance";
 import {
   acceptEstimate, advanceDeal, completeJob, createJobFromEstimate, declineEstimate, FlowError, insertInvoice, invoiceJob, localToday, newToken, nextNumber, publicUrl, recordPayment,
 } from "@/lib/backoffice/flow";
+import { flyraOn } from "@/lib/flyra/client";
+import { changeJob, createJob, linkJob } from "@/lib/flyra/push";
 import { queueMessage } from "@/lib/backoffice/run";
 import { loadSettings } from "@/lib/backoffice/settings";
 import { CATEGORIES, JOB_KINDS, leadOption, lineSchema, MESSAGE_KINDS, nextOccurrence, newChecklist, optionSchema, PAYMENT_METHODS, totals, usd, type Line } from "@/lib/backoffice/types";
@@ -93,7 +95,7 @@ export async function saveEstimate(input: z.input<typeof estimateSchema>): Promi
         const [r] = await tx<{ id: string }[]>`update estimates set contact_id = ${v.contactId}, title = ${v.title}, message = ${v.message}, options = ${tx.json(v.options)}, tax_rate = ${s.taxRate},
             deposit_percent = ${v.depositPercent}, expires_on = ${v.expiresOn}, salesperson_ghl_user_id = ${v.salesperson}, total = ${total},
             status = case when status = 'expired' then 'draft' else status end
-          where id = ${v.id} and location_id = ${ctx.location.id} and status not in ('accepted', 'declined') returning id`;
+          where id = ${v.id} and location_id = ${ctx.location.id} and flyra_id is null and status not in ('accepted', 'declined') returning id`;
         if (!r) throw new AuthzError("This estimate was already decided, so it can't be changed. Make a new one instead.");
         await audit(tx, ctx, "estimate.update", "estimate", r.id, { total });
         return r.id;
@@ -125,9 +127,10 @@ export async function sendDocument(input: z.input<typeof sendSchema>): Promise<R
     if (v.via !== "link" && !ctx.permissions.has("conversations.reply")) throw new AuthzError("You can copy the link, but not message customers from here.");
     const message = await withSystem(async (tx) => {
       const [d] = v.kind === "estimate"
-        ? await tx`select e.id, e.number, e.contact_id, e.public_token, e.status, e.total::float as total, 0::float as paid, (e.expires_on < (now() at time zone l.timezone)::date) as past from estimates e join locations l on l.id = e.location_id where e.id = ${v.id} and e.location_id = ${ctx.location.id} for update of e`
+        ? await tx`select e.id, e.flyra_id, e.number, e.contact_id, e.public_token, e.status, e.total::float as total, 0::float as paid, (e.expires_on < (now() at time zone l.timezone)::date) as past from estimates e join locations l on l.id = e.location_id where e.id = ${v.id} and e.location_id = ${ctx.location.id} for update of e`
         : await tx`select id, number, contact_id, public_token, status, total::float as total, amount_paid::float as paid, false as past from invoices where id = ${v.id} and location_id = ${ctx.location.id} for update`;
       if (!d) throw new FlowError("Not found.");
+      if (d.flyra_id) throw new FlowError("This estimate was made in Flyra. Send it from there.");
       if (["accepted", "declined", "expired", "paid", "void"].includes(d.status)) throw new FlowError(`This ${v.kind} is already ${d.status}.`);
       if (d.past) throw new FlowError("This estimate's expiry date has passed. Pick a later date first.");
       if (v.via !== "link") {
@@ -161,6 +164,8 @@ const jobSchema = z.object({
   mustRead: z.string().trim().max(1000).default(""), notes: z.string().trim().max(5000).default(""), lines: z.array(lineSchema).max(40), discount: z.coerce.number().min(0).max(1_000_000),
 }).refine((v) => (v.date === "") === (v.time === ""), "Pick both a day and a time, or leave both empty");
 
+const flyraOnFor = (locationId: string) => withSystem((tx) => flyraOn(tx, locationId));
+
 export async function saveJob(input: z.input<typeof jobSchema>): Promise<Result> {
   try {
     const ctx = await requireAction("jobs.edit");
@@ -172,25 +177,49 @@ export async function saveJob(input: z.input<typeof jobSchema>): Promise<Result>
       const [t] = await tx<{ start: Date | null; stop: Date | null }[]>`with s as (select (nullif(${v.date}, '')::date + nullif(${v.time}, '')::time) at time zone ${tz} as start)
         select start, start + make_interval(mins => ${Math.round(v.hours * 60)}) as stop from s`;
       const { taxRate } = await loadSettings(tx, ctx.location.id);
-      let id = v.id;
+      let id = v.id, total: number, flyraId: string | null = null;
+      const notes = v.notes;
       if (id) {
-        const [old] = await tx<{ status: string; tax: number; lines: Line[]; discount: number; total: number; invoiced: boolean }[]>`select status, tax_rate::float as tax, lines, discount::float as discount, total::float as total,
+        const [old] = await tx<{ status: string; tax: number; lines: Line[]; discount: number; total: number; invoiced: boolean; flyra_id: string | null; contact_id: string | null; title: string; notes: string; starts_at: Date | null; ends_at: Date | null; assigned: string | null }[]>`select status, flyra_id, contact_id, title, notes, starts_at, ends_at, assigned_ghl_user_id as assigned, tax_rate::float as tax, lines, discount::float as discount, total::float as total,
           exists (select 1 from invoices i where i.work_order_id = work_orders.id and i.status <> 'void') as invoiced from work_orders where id = ${id} and location_id = ${ctx.location.id} for update`;
         if (!old) throw new AuthzError("Job not found.");
         if (old.status === "completed" || old.status === "cancelled") throw new AuthzError(`This job is ${old.status}, so it can't be changed.`);
         // People who can't see prices can't change them either.
         const lines = seesPrices ? v.lines : old.lines, discount = seesPrices ? v.discount : old.discount;
-        const total = totals(lines, discount, old.tax).total;
+        // A job from Flyra can have a price without lines here. That price stays until someone adds lines.
+        total = old.flyra_id && lines.length === 0 ? old.total : totals(lines, discount, old.tax).total;
+        flyraId = old.flyra_id;
+        if (flyraId && old.contact_id && old.contact_id !== v.contactId) throw new AuthzError("This job is booked for another customer. Cancel it and book a new one instead.");
+        if (flyraId && old.assigned !== v.assignee) throw new AuthzError("The technician for this job is chosen in Flyra. Change it there and it shows up here.");
         if (old.invoiced && total !== old.total) throw new AuthzError("This job already has an invoice, so its prices can't change. Void the invoice first.");
         const status = !t.start ? (old.status === "in_progress" ? "in_progress" : "unscheduled") : old.status === "unscheduled" ? "scheduled" : old.status;
         await tx`update work_orders set contact_id = ${v.contactId}, kind = ${v.kind}, title = ${v.title}, starts_at = ${t.start}, ends_at = ${t.start ? t.stop : null}, assigned_ghl_user_id = ${v.assignee},
           address = ${v.address || null}, must_read = ${v.mustRead}, notes = ${v.notes}, lines = ${tx.json(lines)}, discount = ${discount}, total = ${total}, status = ${status} where id = ${id}`;
+        if (flyraId) {
+          const same = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime();
+          const stop = t.start ? t.stop : null;
+          const change = {
+            ...(v.title !== old.title && { title: v.title }), ...(notes !== old.notes && { notes }), ...(total !== old.total && { price: total }),
+            ...((!same(t.start, old.starts_at) || !same(stop, old.ends_at)) && { scheduled_start: t.start?.toISOString() ?? null, scheduled_end: stop?.toISOString() ?? null }),
+          };
+          // Last, so a refusal at Flyra undoes everything above.
+          if (Object.keys(change).length) {
+            await changeJob(ctx.location.id, flyraId, change);
+            await tx`update work_orders set flyra_pushed_at = now() where id = ${id}`;
+          }
+        }
       } else {
+        total = seesPrices ? totals(v.lines, v.discount, taxRate).total : 0;
         [{ id }] = await tx<{ id: string }[]>`
           insert into work_orders (location_id, number, contact_id, kind, title, status, starts_at, ends_at, assigned_ghl_user_id, address, must_read, notes, checklist, lines, discount, tax_rate, total, created_by)
           values (${ctx.location.id}, ${await nextNumber(tx, ctx.location.id, "job")}, ${v.contactId}, ${v.kind}, ${v.title}, ${t.start ? "scheduled" : "unscheduled"}, ${t.start}, ${t.start ? t.stop : null}, ${v.assignee},
             coalesce(nullif(${v.address}, ''), (select nullif(concat_ws(', ', address1, city, state, postal_code), '') from contacts where id = ${v.contactId})),
-            ${v.mustRead}, ${v.notes}, ${tx.json(newChecklist(v.kind, ctx.company.template))}, ${tx.json(seesPrices ? v.lines : [])}, ${seesPrices ? v.discount : 0}, ${taxRate}, ${seesPrices ? totals(v.lines, v.discount, taxRate).total : 0}, ${ctx.userId}) returning id`;
+            ${v.mustRead}, ${v.notes}, ${tx.json(newChecklist(v.kind, ctx.company.template))}, ${tx.json(seesPrices ? v.lines : [])}, ${seesPrices ? v.discount : 0}, ${taxRate}, ${total}, ${ctx.userId}) returning id`;
+      }
+      // A job with a time is booked in Flyra too. One without a time waits here until it gets one.
+      if (!flyraId && t.start && !ctx.location.isDemo && await flyraOnFor(ctx.location.id)) {
+        flyraId = await createJob(tx, ctx.location.id, { contactId: v.contactId!, title: v.title, start: t.start, end: t.stop, notes, total });
+        await linkJob(tx, ctx.location.id, id!, flyraId);
       }
       await audit(tx, ctx, v.id ? "job.update" : "job.create", "work_order", id!, { title: v.title, startsAt: t.start });
       // Double booking is allowed (two-person jobs happen), but never silently.
@@ -203,11 +232,19 @@ export async function saveJob(input: z.input<typeof jobSchema>): Promise<Result>
   } catch (e) { return fail(e); }
 }
 
+const DONE = new Set(["completed", "cancelled"]);
+
 export async function setJobStatus(jobId: string, to: "on_the_way" | "in_progress" | "completed" | "cancelled"): Promise<Result> {
   try {
     const ctx = await requireAction("jobs.edit");
     const id = uuid.parse(jobId);
     z.enum(["on_the_way", "in_progress", "completed", "cancelled"]).parse(to);
+    const [f] = await withSystem((tx) => tx<{ flyra_id: string | null; status: string; starts_at: Date | null }[]>`select flyra_id, status, starts_at from work_orders where id = ${id} and location_id = ${ctx.location.id}`);
+    // Flyra first: if it refuses, nothing changes here either.
+    if (f?.flyra_id && f.status !== to && !DONE.has(f.status) && !(to === "on_the_way" && !f.starts_at)) {
+      await changeJob(ctx.location.id, f.flyra_id, { status: to });
+      await withSystem((tx) => tx`update work_orders set flyra_pushed_at = now() where id = ${id}`);
+    }
     const message = await withSystem(async (tx) => {
       const [j] = await tx`select status, starts_at from work_orders where id = ${id} and location_id = ${ctx.location.id} for update`;
       if (!j) throw new FlowError("Job not found.");

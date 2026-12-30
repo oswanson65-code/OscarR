@@ -9,7 +9,7 @@ import { DEFAULT_HOURS, type Hours } from "@/lib/own/slots";
 import { followupConfig, type FollowupConfig } from "@/lib/own/schedules";
 
 export type ChannelSettings = {
-  smsVia: "gohighlevel" | "twilio"; emailVia: "gohighlevel" | "resend"; phoneNumber: string | null; forwardTo: string | null; missedCallText: string;
+  smsVia: "gohighlevel" | "twilio" | "flyra"; emailVia: "gohighlevel" | "resend"; phoneNumber: string | null; forwardTo: string | null; missedCallText: string;
   emailFrom: string | null; emailReplyTo: string | null; mailingAddress: string;
   bookingOn: boolean; bookingSlug: string | null; bookingTitle: string; bookingIntro: string; bookingHost: string | null; bookingMinutes: number; bookingGapMinutes: number; bookingLeadHours: number; bookingDaysAhead: number; bookingHours: Hours; bookingDaysOff: string[];
   followupMode: "off" | "approve" | "auto"; followups: FollowupConfig;

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { connectWithPrivateToken, disconnectGhl, startGhlConnect, syncNow } from "./actions";
 import { formatDistanceToNow } from "date-fns";
 import { aiConfigured } from "@/lib/ai/provider";
+import { FlyraCard } from "./flyra-card";
 import { TestAnthropicButton } from "./anthropic-test";
 
 export const metadata = { title: "Integrations" };
@@ -82,6 +83,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     <div className="space-y-5">
       <PageHeader title="Integrations" description={`Connections for ${ctx.location.name}. A connector shows Connected only after a real credential has been stored.`} />
       {ghl && <div role="status" className="rounded-md border bg-surface px-3 py-2 text-[13px]">{MESSAGES[ghl] ? say(MESSAGES[ghl], ctx.company) : ghl}</div>}
+
+      <FlyraCard ctx={ctx} />
 
       {ctx.company.features.gohighlevel && <Card>
         <CardHeader>

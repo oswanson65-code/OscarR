@@ -8,6 +8,7 @@ import {
   contactIdFor, upsertAppointment, upsertContact, upsertMessage, upsertOpportunity, type Loc,
 } from "@/lib/ghl/store";
 import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
+import { sendText as sendFlyraText } from "@/lib/flyra/push";
 import { sendDirect, SendError } from "@/lib/messaging/send";
 import { optOut } from "@/lib/own/contacts";
 import { ownsPipeline } from "@/lib/own/pipeline";
@@ -417,11 +418,14 @@ export async function sendMessage(localMessageId: string) {
   const [m] = await withSystem((tx) => tx<Any[]>`
     select m.id, m.location_id, m.channel, m.body, m.subject, m.ghl_id, m.provider_id, m.status, m.contact_id, c.ghl_id as contact_ghl_id, c.dnd, c.phone, c.email::text,
       coalesce((select status = 'revoked' from consent_records r where r.contact_id = c.id and r.channel in (m.channel, 'all') order by recorded_at desc limit 1), false) as revoked,
+      (select provider from messages p where p.contact_id = m.contact_id and p.channel = 'sms' and p.direction = 'inbound' order by sent_at desc limit 1) as last_from,
+      (select true from integration_connections f where f.location_id = m.location_id and f.provider = 'flyra' and f.status in ('connected', 'error')) as flyra,
       l.timezone, l.quiet_hours_start::text as qs, l.quiet_hours_end::text as qe
     from messages m join contacts c on c.id = m.contact_id join locations l on l.id = m.location_id where m.id = ${localMessageId}`);
   if (!m || m.ghl_id || m.provider_id) return;
   const channels = await withSystem((tx) => loadChannels(tx, m.location_id));
-  const via = m.channel === "sms" ? channels.smsVia : m.channel === "email" ? channels.emailVia : "gohighlevel";
+  // Someone who texted the Flyra number gets the answer from that number.
+  const via = m.channel === "sms" ? (m.flyra && m.last_from === "flyra" ? "flyra" : channels.smsVia) : m.channel === "email" ? channels.emailVia : "gohighlevel";
   if (m.dnd || (via !== "gohighlevel" && m.revoked)) {
     await withSystem((tx) => tx`update messages set status = 'blocked_dnd' where id = ${m.id}`);
     return;
@@ -440,10 +444,15 @@ export async function sendMessage(localMessageId: string) {
     throw new UnconfirmedError("sending this message");
   }
   if (via !== "gohighlevel") {
-    await setStatus("sending");
+    await withSystem((tx) => tx`update messages set status = 'sending', provider = ${via} where id = ${m.id}`);
     try {
-      const sent = await sendDirect(channels, { id: m.id, channel: m.channel, contactId: m.contact_id, phone: m.phone, email: m.email, body: m.body ?? "", subject: m.subject });
-      await withSystem((tx) => tx`update messages set provider = ${via}, provider_id = ${sent.id}, status = 'sent', sent_at = case when ${m.status === "scheduled"} then now() else sent_at end where id = ${m.id}`);
+      const sent = via === "flyra" ? await sendFlyraText(m.location_id, { id: m.id, phone: m.phone, body: m.body ?? "" }) : await sendDirect(channels, { id: m.id, channel: m.channel, contactId: m.contact_id, phone: m.phone, email: m.email, body: m.body ?? "", subject: m.subject });
+      await withSystem(async (tx) => {
+        // A refresh can bring Flyra's copy in before this finishes. One of the two stays.
+        const [copy] = via === "flyra" ? await tx`select 1 from messages where provider = 'flyra' and provider_id = ${sent.id} and id <> ${m.id}` : [];
+        if (copy) await tx`delete from messages where id = ${m.id}`;
+        else await tx`update messages set provider = ${via}, provider_id = coalesce(case when ${via} = 'flyra' then provider_id end, ${sent.id}), status = 'sent', sent_at = case when ${m.status === "scheduled"} then now() else sent_at end where id = ${m.id}`;
+      });
     } catch (e) {
       if (e instanceof SendError && e.optedOut) {
         await withSystem((tx) => optOut(tx, m.contact_id, "carrier", { messageId: m.id }));

@@ -29,6 +29,7 @@ const schema = z.object({
   RESEND_API_BASE: z.string().url().default("https://api.resend.com"),
   META_APP_SECRET: z.string().optional(),
   META_API_BASE: z.string().url().default("https://graph.facebook.com/v26.0"),
+  FLYRA_API_BASE: z.string().url().default("https://app.flyra.io"),
   AUTH_MODE: z.enum(["supabase", "dev"]).default("supabase"),
   ANTHROPIC_API_KEY: z.string().optional(),
   STEADY_AI_MODEL: z.string().default("claude-opus-5-6"),

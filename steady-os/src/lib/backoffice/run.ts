@@ -34,7 +34,7 @@ export async function runBackOffice(locationId: string, now = new Date()) {
     const loc: Loc = { ...row, about: await loadCompany(tx, locationId) }, { billing, jobs } = loc.about.features;
     const s = await loadSettings(tx, locationId);
     const today = await localToday(tx, locationId, now);
-    await tx`update estimates set status = 'expired' where location_id = ${locationId} and status in ('sent', 'viewed') and expires_on < ${today}`;
+    await tx`update estimates set status = 'expired' where location_id = ${locationId} and flyra_id is null and status in ('sent', 'viewed') and expires_on < ${today}`;
     const plans = billing ? await runPlans(tx, loc, s, today, now) : { invoices: 0, visits: 0 };
     // Nothing goes out about a part of the CRM this company doesn't use.
     if (!billing) s.messages.estimate_follow_up.on = s.messages.invoice_reminder.on = false;
@@ -94,13 +94,13 @@ async function dueMessages(tx: Tx, loc: Loc, s: BackOfficeSettings, today: strin
   if (s.messages.estimate_follow_up.on) {
     for (const r of await tx<Any[]>`select e.id, e.number, e.public_token, e.contact_id, c.first_name, floor(extract(epoch from (${now}::timestamptz - e.sent_at)) / 86400)::int as days
       from estimates e join contacts c on c.id = e.contact_id
-      where e.location_id = ${loc.id} and e.status in ('sent', 'viewed') and e.sent_at < ${now}::timestamptz - interval '2 days' and e.sent_at > ${now}::timestamptz - interval '14 days'`) {
+      where e.location_id = ${loc.id} and e.flyra_id is null and e.status in ('sent', 'viewed') and e.sent_at < ${now}::timestamptz - interval '2 days' and e.sent_at > ${now}::timestamptz - interval '14 days'`) {
       out.push({ kind: "estimate_follow_up", key: `estimate:${r.id}:${r.days >= 5 ? 2 : 1}`, contactId: r.contact_id, vars: { ...base(r), link: publicUrl("e", r.public_token), number: String(r.number) }, reason: `Estimate #${r.number} was sent ${r.days} days ago and is still open.` });
     }
   }
   if (s.messages.visit_reminder.on) {
     for (const r of await tx<Any[]>`select w.id, w.title, w.starts_at, w.contact_id, c.first_name from work_orders w join contacts c on c.id = w.contact_id
-      where w.location_id = ${loc.id} and w.status = 'scheduled' and w.starts_at > ${now}::timestamptz + interval '1 hour' and w.starts_at < ${now}::timestamptz + interval '30 hours'`) {
+      where w.location_id = ${loc.id} and w.flyra_id is null and w.status = 'scheduled' and w.starts_at > ${now}::timestamptz + interval '1 hour' and w.starts_at < ${now}::timestamptz + interval '30 hours'`) {
       const time = new Intl.DateTimeFormat("en-US", { timeZone: loc.timezone, weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(r.starts_at);
       out.push({ kind: "visit_reminder", key: `visit:${r.id}:${r.starts_at.getTime()}`, contactId: r.contact_id, vars: { ...base(r), job: r.title.toLowerCase(), time }, reason: `${r.title} is ${time}.` });
     }
@@ -114,7 +114,7 @@ async function dueMessages(tx: Tx, loc: Loc, s: BackOfficeSettings, today: strin
   }
   if (s.messages.review_request.on && s.reviewUrl) {
     for (const r of await tx<Any[]>`select distinct on (w.contact_id) w.id, w.title, w.contact_id, c.first_name from work_orders w join contacts c on c.id = w.contact_id
-      where w.location_id = ${loc.id} and w.status = 'completed' and w.completed_at between ${now}::timestamptz - interval '5 days' and ${now}::timestamptz - interval '2 hours'
+      where w.location_id = ${loc.id} and w.flyra_id is null and w.status = 'completed' and w.completed_at between ${now}::timestamptz - interval '5 days' and ${now}::timestamptz - interval '2 hours'
         and not exists (select 1 from back_office_messages m where m.contact_id = w.contact_id and m.kind = 'review_request' and m.created_at > ${now}::timestamptz - interval '180 days')
       order by w.contact_id, w.completed_at desc`) {
       out.push({ kind: "review_request", key: `review:${r.id}`, contactId: r.contact_id, vars: { ...base(r), link: s.reviewUrl }, reason: `${r.title} was finished.` });

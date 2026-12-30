@@ -13,6 +13,9 @@ export async function GET(req: NextRequest) {
     await enqueue("ghl.import", { entity: "users", cursor: null, mode: "reconcile" }, { locationId: c.location_id, idempotencyKey: `reconcile:${c.location_id}:${day}` });
     await enqueue("ghl.workflows.sync", {}, { locationId: c.location_id, idempotencyKey: `workflows:${c.location_id}:${day}` });
   }
+  for (const c of await withSystem((tx) => tx<{ location_id: string }[]>`select location_id from integration_connections where provider = 'flyra' and status in ('connected', 'error')`)) {
+    await enqueue("flyra.start", { force: true }, { locationId: c.location_id, idempotencyKey: `flyra:${c.location_id}:${day}` });
+  }
   const locs = await withSystem((tx) => tx<{ id: string }[]>`select id from locations`);
   for (const l of locs) {
     await enqueueRecompute(l.id);
