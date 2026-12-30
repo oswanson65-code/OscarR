@@ -18,6 +18,7 @@ import { canMessage } from "@/lib/followup/compliance";
 import { createApproval } from "@/lib/ai/approvals";
 import { PLAYBOOK_BY_ID, isPlaybookId } from "@/lib/workflows/playbooks";
 import { checkEnrollment } from "@/lib/workflows/enroll";
+import { HQ_TOOLS } from "@/lib/ai/hq-tools";
 
 /**
  * The allow-list of tools Steady AI may call. Each tool:
@@ -548,6 +549,7 @@ const tools: AiTool[] = [
       return { data: { queued_for_approval: true, approval_id: approvalId, href: "/approvals" }, summary: `Proposed adding ${name(c)} to ${check.workflowName}`, approvalId };
     },
   },
+  ...HQ_TOOLS,
 ];
 
 export const TOOLS = tools;
