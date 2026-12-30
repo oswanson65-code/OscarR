@@ -9,6 +9,9 @@ export const text = (v: unknown, max = 5000): string | null => {
   return s ? s.slice(0, max) : null;
 };
 
+/** Flyra writes some ids with their kind in front ("cus_…") and others without. Stored without, so both match. */
+export const rawId = (v: unknown): string | null => text(v, 100)?.replace(/^[a-z]+_(?=[0-9a-f]{8}-)/i, "") ?? null;
+
 /** Times normally carry their zone. One that doesn't is read as the company's own clock. */
 export function time(v: unknown, tz: string): Date | null {
   const s = text(v, 40);

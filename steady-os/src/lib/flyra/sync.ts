@@ -8,7 +8,7 @@ import { nextNumber } from "@/lib/backoffice/flow";
 import { newChecklist } from "@/lib/backoffice/types";
 import { loadCompany } from "@/lib/company/load";
 import { flyraFor, FlyraError, type FlyraClient } from "@/lib/flyra/client";
-import { dollars, estimateStatus, jobKind, jobStatus, person, stageName, text, time, type Who } from "@/lib/flyra/map";
+import { dollars, estimateStatus, jobKind, jobStatus, person, rawId, stageName, text, time, type Who } from "@/lib/flyra/map";
 import { guessSteadyStage, normalizePhone, STEADY_STAGES } from "@/lib/ghl/mappers";
 import { logActivity } from "@/lib/integrations/status";
 import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
@@ -16,7 +16,7 @@ import { noteKeyword } from "@/lib/own/inbound";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Loc = { id: string; organization_id: string; timezone: string };
-type Page = { data?: Any[]; items?: Any[]; total?: number };
+type Page = { data?: Any; total?: number };
 
 export const PARTS = ["employees", "customers", "leads", "jobs", "estimates", "conversations"] as const;
 export type Part = (typeof PARTS)[number];
@@ -26,14 +26,19 @@ const SIZE = 200, PAGES_PER_RUN = 5;
 /** Carried from step to step of one refresh. */
 export type Progress = { part: Part; offset: number; startedAt: string; calls: number; ok: Part[]; since: string | null };
 
-const rows = (p: Page | Any[] | undefined): Any[] => (Array.isArray(p) ? p : p?.data ?? p?.items ?? []).filter((r: Any) => r && r.id);
+/** Lists come as `data: [...]`, or for texts as `data: { items | messages: [...] }`. Anything else is a problem worth stopping for. */
+function rows(p: Page): Any[] {
+  const list = Array.isArray(p?.data) ? p.data : p?.data?.items ?? p?.data?.messages;
+  if (!Array.isArray(list)) throw new Error("Flyra sent a list in a form this app doesn't know.");
+  return list.filter((r) => r?.id);
+}
 
 /** Asks for one record of each kind to see what the key may read. */
 export async function testKey(client: FlyraClient): Promise<{ ok: Part[]; error: string | null }> {
   const ok: Part[] = [];
   let error: string | null = null;
   for (const part of PARTS) {
-    try { await client.request("GET", `/${part}`, { query: part === "employees" ? {} : { limit: 1 }, live: true }); ok.push(part); }
+    try { await client.request("GET", `/${part}`, { query: { limit: 1 }, live: true }); ok.push(part); }
     catch (e) {
       if (!(e instanceof FlyraError)) throw e;
       error = e.message;
@@ -99,7 +104,7 @@ async function pages(client: FlyraClient, l: Loc, part: Exclude<Part, "conversat
   let offset = from, n = 0;
   for (let i = 0; i < PAGES_PER_RUN; i++) {
     const fetched = new Date();
-    const res = await client.request<Page>("GET", `/${part}`, { query: part === "employees" ? {} : { limit: SIZE, offset } });
+    const res = await client.request<Page>("GET", `/${part}`, { query: { limit: SIZE, offset } });
     const list = rows(res);
     await withSystem(async (tx) => {
       await lock(tx, l.id);
@@ -113,8 +118,6 @@ async function pages(client: FlyraClient, l: Loc, part: Exclude<Part, "conversat
       if (part === "jobs") n += await goneJobs(client, l, started);
       return { n, next: null };
     }
-    // Employees take no page number, so a full page there is all there is.
-    if (part === "employees") return { n, next: null };
   }
   return { n, next: offset };
 }
@@ -145,7 +148,7 @@ const STORE: Record<Exclude<Part, "conversations">, (c: Ctx, r: Any) => Promise<
   },
   async leads({ tx, l, fetched }, r) {
     const tz = l.timezone;
-    const customer = text(r.converted_customer_id, 64);
+    const customer = rawId(r.converted_customer_id);
     const c = await saveContact(tx, l, person(r), { lead: String(r.id), customer: customer ?? undefined }, {
       created: time(r.created_at, tz), lifecycle: "lead", source: text(r.source, 80) ?? "Flyra", contacted: time(r.last_outbound_at, tz),
     });
@@ -160,7 +163,7 @@ const STORE: Record<Exclude<Part, "conversations">, (c: Ctx, r: Any) => Promise<
     const ids = Array.isArray(r.dispatched_employee_ids) ? r.dispatched_employee_ids.map(String) : [];
     const team = new Map((await tx<{ flyra_id: string; ghl_id: string }[]>`select flyra_id, ghl_id from ghl_users where location_id = ${l.id} and flyra_id = any(${[...ids, ...(r.salesperson_ids ?? []).map(String)]})`).map((u) => [u.flyra_id, u.ghl_id]));
     const crew = ids.map((x: string) => team.get(x)).filter(Boolean) as string[];
-    const [contact] = r.customer_id ? await tx<{ id: string; address: string | null }[]>`select id, nullif(concat_ws(', ', address1, city, state, postal_code), '') as address from contacts where location_id = ${l.id} and flyra_customer_id = ${String(r.customer_id)}` : [];
+    const [contact] = r.customer_id ? await tx<{ id: string; address: string | null }[]>`select id, nullif(concat_ws(', ', address1, city, state, postal_code), '') as address from contacts where location_id = ${l.id} and flyra_customer_id = ${rawId(r.customer_id)}` : [];
     const title = text(r.title, 160) ?? text(r.service, 160) ?? "Job";
     const v = {
       title, status, starts_at: start, ends_at: start ? end : null, crew, description: text(r.description) ?? "", notes: text(r.notes) ?? "", total: dollars(r.amount_cents),
@@ -187,7 +190,7 @@ const STORE: Record<Exclude<Part, "conversations">, (c: Ctx, r: Any) => Promise<
   async estimates({ tx, l }, r) {
     const status = estimateStatus(r.status), id = String(r.id), total = dollars(r.total_cents), title = text(r.subject, 160) ?? "Estimate";
     const expires = text(r.valid_until, 40)?.slice(0, 10) ?? null, day = expires && /^\d{4}-\d{2}-\d{2}$/.test(expires) ? expires : null;
-    const [contact] = r.customer_id ? await tx<{ id: string }[]>`select id from contacts where location_id = ${l.id} and flyra_customer_id = ${String(r.customer_id)}` : [];
+    const [contact] = r.customer_id ? await tx<{ id: string }[]>`select id from contacts where location_id = ${l.id} and flyra_customer_id = ${rawId(r.customer_id)}` : [];
     const [old] = await tx<{ id: string }[]>`select id from estimates where location_id = ${l.id} and flyra_id = ${id}`;
     if (!old) {
       // Flyra's list has the total but not the lines, so none are shown.
@@ -293,19 +296,25 @@ const CHANNELS: Record<string, string> = { sms: "sms", mms: "sms", text: "sms", 
 
 /** New texts since the last refresh. A person writing in for the first time becomes a contact, as with any other number. */
 async function conversations(client: FlyraClient, l: Loc, since: string | null): Promise<number> {
-  const res = await client.request<Page>("GET", "/conversations", { query: { limit: 50, updated_since: since ?? undefined } });
+  const threads: Any[] = [];
+  for (let offset = 0, page = 0; page < 4; page++) {
+    const res = await client.request<Page>("GET", "/conversations", { query: { limit: 50, offset, updated_since: since ?? undefined } });
+    threads.push(...rows(res));
+    if (typeof res.data?.next_offset !== "number") break;
+    offset = res.data.next_offset;
+  }
   let n = 0;
-  for (const c of rows(res)) {
+  for (const c of threads) {
     const id = String(c.id), last = time(c.last_message_at, l.timezone);
-    const [same] = last ? await withSystem((tx) => tx`select 1 from conversations v where v.location_id = ${l.id} and v.flyra_id = ${id} and exists (select 1 from messages m where m.conversation_id = v.id and m.provider = 'flyra' and m.sent_at >= ${last})`) : [];
-    if (same) continue;
-    const list = rows(await client.request<Page>("GET", `/conversations/${encodeURIComponent(id)}/messages`, { query: { limit: 50 } }))
+    const [have] = await withSystem((tx) => tx<{ at: Date | null }[]>`select max(m.sent_at) as at from conversations v join messages m on m.conversation_id = v.id and m.provider = 'flyra' where v.location_id = ${l.id} and v.flyra_id = ${id}`);
+    if (have?.at && last && have.at >= last) continue;
+    const list = rows(await client.request<Page>("GET", `/conversations/${encodeURIComponent(id)}/messages`, { query: { limit: 50, after: have?.at ? new Date(have.at.getTime() - 120_000).toISOString() : undefined } }))
       .map((m): Any => ({ ...m, at: time(m.sent_at, l.timezone) })).filter((m) => m.at).sort((a, b) => a.at!.getTime() - b.at!.getTime());
     if (!list.length) continue;
     await withSystem(async (tx) => {
       await lock(tx, l.id);
       const [known] = await tx<{ contact_id: string }[]>`select contact_id from conversations where location_id = ${l.id} and flyra_id = ${id} and contact_id is not null`;
-      const [cust] = known ? [] : await tx<{ id: string }[]>`select id from contacts where location_id = ${l.id} and flyra_customer_id = ${text(c.customer_id, 64)}`;
+      const [cust] = known ? [] : await tx<{ id: string }[]>`select id from contacts where location_id = ${l.id} and flyra_customer_id = ${rawId(c.customer_id)}`;
       const contactId = known?.contact_id ?? cust?.id ?? (await saveContact(tx, l, person(c), {}, { created: list[0].at, lifecycle: "lead", source: "Text message" })).id;
       const [conv] = await tx<{ id: string }[]>`update conversations set flyra_id = coalesce(flyra_id, ${id}) where id = (select id from conversations where location_id = ${l.id} and contact_id = ${contactId} order by (flyra_id = ${id}) desc nulls last, last_message_at desc nulls last limit 1) returning id`;
       const convId = conv?.id ?? (await tx<{ id: string }[]>`insert into conversations (location_id, contact_id, flyra_id) values (${l.id}, ${contactId}, ${id}) returning id`)[0].id;

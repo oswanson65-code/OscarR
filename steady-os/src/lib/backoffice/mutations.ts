@@ -16,7 +16,7 @@ import {
   acceptEstimate, advanceDeal, completeJob, createJobFromEstimate, declineEstimate, FlowError, insertInvoice, invoiceJob, localToday, newToken, nextNumber, publicUrl, recordPayment,
 } from "@/lib/backoffice/flow";
 import { flyraOn } from "@/lib/flyra/client";
-import { changeJob, createJob, linkJob } from "@/lib/flyra/push";
+import { createJob, editJob, employeeId, setStatus } from "@/lib/flyra/push";
 import { queueMessage } from "@/lib/backoffice/run";
 import { loadSettings } from "@/lib/backoffice/settings";
 import { CATEGORIES, JOB_KINDS, leadOption, lineSchema, MESSAGE_KINDS, nextOccurrence, newChecklist, optionSchema, PAYMENT_METHODS, totals, usd, type Line } from "@/lib/backoffice/types";
@@ -161,7 +161,7 @@ export async function sendDocument(input: z.input<typeof sendSchema>): Promise<R
 const jobSchema = z.object({
   id: uuid.nullable(), contactId: uuid.nullable().refine((v) => v !== null, "Choose a customer"), kind: z.enum(keys(JOB_KINDS)), title: z.string().trim().min(1, "Give the job a title").max(160),
   date: day.or(z.literal("")), time: clock.or(z.literal("")), hours: z.coerce.number().min(0.25).max(24), assignee: z.string().max(64).nullable(), address: z.string().trim().max(300).default(""),
-  mustRead: z.string().trim().max(1000).default(""), notes: z.string().trim().max(5000).default(""), lines: z.array(lineSchema).max(40), discount: z.coerce.number().min(0).max(1_000_000),
+  mustRead: z.string().trim().max(1000).default(""), notes: z.string().trim().max(5000).default(""), lines: z.array(lineSchema).max(40), discount: z.coerce.number().min(0).max(1_000_000), tell: z.boolean().default(false),
 }).refine((v) => (v.date === "") === (v.time === ""), "Pick both a day and a time, or leave both empty");
 
 const flyraOnFor = (locationId: string) => withSystem((tx) => flyraOn(tx, locationId));
@@ -190,21 +190,21 @@ export async function saveJob(input: z.input<typeof jobSchema>): Promise<Result>
         total = old.flyra_id && lines.length === 0 ? old.total : totals(lines, discount, old.tax).total;
         flyraId = old.flyra_id;
         if (flyraId && old.contact_id && old.contact_id !== v.contactId) throw new AuthzError("This job is booked for another customer. Cancel it and book a new one instead.");
-        if (flyraId && old.assigned !== v.assignee) throw new AuthzError("The technician for this job is chosen in Flyra. Change it there and it shows up here.");
         if (old.invoiced && total !== old.total) throw new AuthzError("This job already has an invoice, so its prices can't change. Void the invoice first.");
         const status = !t.start ? (old.status === "in_progress" ? "in_progress" : "unscheduled") : old.status === "unscheduled" ? "scheduled" : old.status;
         await tx`update work_orders set contact_id = ${v.contactId}, kind = ${v.kind}, title = ${v.title}, starts_at = ${t.start}, ends_at = ${t.start ? t.stop : null}, assigned_ghl_user_id = ${v.assignee},
           address = ${v.address || null}, must_read = ${v.mustRead}, notes = ${v.notes}, lines = ${tx.json(lines)}, discount = ${discount}, total = ${total}, status = ${status} where id = ${id}`;
         if (flyraId) {
           const same = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime();
-          const stop = t.start ? t.stop : null;
+          const stop = t.start ? t.stop : null, moved = !same(t.start, old.starts_at) || !same(stop, old.ends_at);
           const change = {
             ...(v.title !== old.title && { title: v.title }), ...(notes !== old.notes && { notes }), ...(total !== old.total && { price: total }),
-            ...((!same(t.start, old.starts_at) || !same(stop, old.ends_at)) && { scheduled_start: t.start?.toISOString() ?? null, scheduled_end: stop?.toISOString() ?? null }),
+            ...(moved && { time: { start: t.start, end: stop } }),
+            ...(old.assigned !== v.assignee && { crew: { off: await employeeId(tx, ctx.location.id, old.assigned), on: await employeeId(tx, ctx.location.id, v.assignee) } }),
           };
           // Last, so a refusal at Flyra undoes everything above.
           if (Object.keys(change).length) {
-            await changeJob(ctx.location.id, flyraId, change);
+            await editJob(ctx.location.id, flyraId, { ...change, tell: v.tell });
             await tx`update work_orders set flyra_pushed_at = now() where id = ${id}`;
           }
         }
@@ -218,8 +218,8 @@ export async function saveJob(input: z.input<typeof jobSchema>): Promise<Result>
       }
       // A job with a time is booked in Flyra too. One without a time waits here until it gets one.
       if (!flyraId && t.start && !ctx.location.isDemo && await flyraOnFor(ctx.location.id)) {
-        flyraId = await createJob(tx, ctx.location.id, { contactId: v.contactId!, title: v.title, start: t.start, end: t.stop, notes, total });
-        await linkJob(tx, ctx.location.id, id!, flyraId);
+        flyraId = await createJob(tx, ctx.location.id, { contactId: v.contactId!, title: v.title, start: t.start, end: t.stop!, notes, total, person: v.assignee, tell: v.tell });
+        await tx`update work_orders set flyra_id = ${flyraId}, flyra_pushed_at = now(), flyra_seen_at = now() where id = ${id!}`;
       }
       await audit(tx, ctx, v.id ? "job.update" : "job.create", "work_order", id!, { title: v.title, startsAt: t.start });
       // Double booking is allowed (two-person jobs happen), but never silently.
@@ -242,7 +242,7 @@ export async function setJobStatus(jobId: string, to: "on_the_way" | "in_progres
     const [f] = await withSystem((tx) => tx<{ flyra_id: string | null; status: string; starts_at: Date | null }[]>`select flyra_id, status, starts_at from work_orders where id = ${id} and location_id = ${ctx.location.id}`);
     // Flyra first: if it refuses, nothing changes here either.
     if (f?.flyra_id && f.status !== to && !DONE.has(f.status) && !(to === "on_the_way" && !f.starts_at)) {
-      await changeJob(ctx.location.id, f.flyra_id, { status: to });
+      await setStatus(ctx.location.id, f.flyra_id, f.status, to);
       await withSystem((tx) => tx`update work_orders set flyra_pushed_at = now() where id = ${id}`);
     }
     const message = await withSystem(async (tx) => {

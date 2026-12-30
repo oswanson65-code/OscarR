@@ -27,7 +27,7 @@ function explain(status: number, b: Body): string {
   if (status === 429) return "Flyra is busy right now. Try again in a minute.";
   if (status >= 500) return "Flyra isn't answering right now. Try again in a minute.";
   const why = b.errors?.map((e) => e.message).filter(Boolean).join(". ") || b.error;
-  return why ? `Flyra said: ${String(why).slice(0, 200)}` : `Flyra refused this (${status}).`;
+  return why ? `Flyra said: ${String(why).slice(0, 200).replace(/[.\s]*$/, ".")}` : `Flyra refused this (${status}).`;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -53,7 +53,7 @@ export async function FlyraCard({ ctx }: { ctx: AppContext }) {
             <ol className="list-decimal space-y-2 pl-5 text-[13.5px]">
               <li><a className="text-primary hover:underline" href="https://app.flyra.io/developer" target="_blank" rel="noreferrer">Open the Developer page in Flyra</a>. Sign in as an admin if it asks.</li>
               <li>Create a new API key and name it {ctx.company.product}.</li>
-              <li>Turn on read and write for Customers, Leads, Jobs and Estimates, read for Employees, and read and send for text messages. Leave everything else off.</li>
+              <li>Turn on read and write for Customers, Leads, Jobs and Estimates, read for Employees and Invoices, and read and send for text messages. Leave everything else off.</li>
               <li>Copy the key. Flyra shows it only once.</li>
               <li>Paste it here and press Connect.</li>
             </ol>

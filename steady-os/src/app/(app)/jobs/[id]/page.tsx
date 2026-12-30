@@ -42,7 +42,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   if ((await searchParams).edit && canEdit && open) {
     return <div className="mx-auto max-w-4xl"><PageHeader title={`Edit job #${j.number}`} />
       <JobForm contact={f.contact} items={f.items} people={f.people} taxRate={j.tax} showPrices={editsMoney}
-        value={{ flyra: !!j.flyra_id, id: j.id, kind: j.kind, title: j.title, date: j.date ?? "", time: j.time ?? "", hours: j.hours ?? 2, assignee: j.assigned_ghl_user_id, address: j.address ?? "", mustRead: j.must_read, notes: j.notes, lines: editsMoney ? j.lines : [], discount: editsMoney ? j.discount : 0 }} /></div>;
+        flyra={f.flyra} value={{ id: j.id, kind: j.kind, title: j.title, date: j.date ?? "", time: j.time ?? "", hours: j.hours ?? 2, assignee: j.assigned_ghl_user_id, address: j.address ?? "", mustRead: j.must_read, notes: j.notes, lines: editsMoney ? j.lines : [], discount: editsMoney ? j.discount : 0 }} /></div>;
   }
   const t = totals(j.lines, j.discount, j.tax);
   return (

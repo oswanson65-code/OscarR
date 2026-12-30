@@ -1,8 +1,10 @@
 import "server-only";
 /** Changes made here that belong in Flyra. People's own actions wait for Flyra's answer; the rest goes through the queue. */
+import { randomUUID } from "node:crypto";
 import { withSystem, type Tx } from "@/lib/db";
 import { FlowError } from "@/lib/backoffice/flow";
 import { flyraFor, FlyraError, flyraOn } from "@/lib/flyra/client";
+import { rawId } from "@/lib/flyra/map";
 import { enqueue } from "@/lib/jobs/queue";
 import { SendError } from "@/lib/messaging/send";
 
@@ -16,36 +18,57 @@ async function live<T>(locationId: string, fn: (c: Awaited<ReturnType<typeof fly
   catch (e) { throw e instanceof FlyraError ? new FlowError(e.unconfirmed ? e.message : `${e.message} Nothing was changed.`) : e; }
 }
 
-export type JobChange = { title?: string; status?: string; notes?: string; scheduled_start?: string | null; scheduled_end?: string | null; price?: number };
-export const changeJob = (locationId: string, flyraId: string, change: JobChange) =>
-  live(locationId, (c) => c.request("PATCH", `/jobs/${encodeURIComponent(flyraId)}`, { body: change, live: true }));
+type Client = Awaited<ReturnType<typeof flyraFor>>["client"];
+const act = async (c: Client, name: string, body: Any, once?: string): Promise<Any> => data(await c.request<Any>("POST", `/actions/flyra_${name}`, { body, live: true, once }));
 
-type NewJob = { contactId: string; title: string; start: Date | null; end: Date | null; notes: string; total: number };
-async function jobBody(tx: Tx, j: NewJob) {
-  const [c] = await tx<Any[]>`select first_name, last_name, email::text, phone, flyra_customer_id from contacts where id = ${j.contactId}`;
-  if (!c || (!c.first_name && !c.last_name) || (!c.email && !c.phone)) throw new FlowError("Add the customer's name and a phone number or email first, so the job can be booked.");
-  return {
-    customer: { first_name: some(c.first_name ?? c.last_name), last_name: some(c.first_name ? c.last_name : null), email: some(c.email), mobile_phone: some(c.phone) },
-    service: j.title, scheduled_start: j.start?.toISOString(), scheduled_end: j.end?.toISOString(), notes: some(j.notes), price: j.total > 0 ? j.total : undefined,
-  };
+/** The steps Flyra moves a job through. It refuses to skip some, so a refused jump is walked one step at a time. */
+const STEPS = ["scheduled", "on_the_way", "arrival", "in_progress", "completed"];
+export const setStatus = (locationId: string, flyraId: string, from: string, to: string) => live(locationId, async (c) => {
+  // This way of changing it is the one that also runs Flyra's own invoice, review request and cancellation message.
+  const go = (status: string) => act(c, "transition_job_status", { job_id: flyraId, status, request_id: randomUUID() });
+  try { return await go(to); } catch (e) {
+    const steps = STEPS.slice(Math.max(STEPS.indexOf(from), 0) + 1, STEPS.indexOf(to) + 1);
+    if (!(e instanceof FlyraError) || ![400, 409, 422].includes(e.status) || steps.length < 2) throw e;
+    for (const s of steps) await go(s);
+  }
+});
+
+export type JobEdit = { title?: string; notes?: string; price?: number; time?: { start: Date | null; end: Date | null }; crew?: { off: string | null; on: string | null }; tell: boolean };
+export const editJob = (locationId: string, flyraId: string, e: JobEdit) => live(locationId, async (c) => {
+  const words = { ...(e.title !== undefined && { title: e.title }), ...(e.notes !== undefined && { notes: e.notes }), ...(e.price !== undefined && { price: e.price }) };
+  // Price and time go separately: Flyra refuses both at once when the customer is being told.
+  if (Object.keys(words).length) await act(c, "update_job", { job_id: flyraId, ...words });
+  if (e.crew?.off) await act(c, "job_unassign_employee", { job_id: flyraId, employee_id: e.crew.off, role: "dispatcher" });
+  if (e.crew?.on) await act(c, "job_assign_employee", { job_id: flyraId, employee_id: e.crew.on, role: "dispatcher" });
+  if (e.time) await act(c, "update_job", { job_id: flyraId, scheduled_start: e.time.start?.toISOString() ?? null, scheduled_end: e.time.end?.toISOString() ?? null, notify_customer: e.tell });
+});
+
+/** The person's id in Flyra. Someone who isn't on its team list can't be put on its jobs. */
+export async function employeeId(tx: Tx, locationId: string, person: string | null): Promise<string | null> {
+  if (!person) return null;
+  const [u] = await tx<{ flyra_id: string | null; name: string | null }[]>`select flyra_id, name from ghl_users where location_id = ${locationId} and ghl_id = ${person}`;
+  if (!u?.flyra_id) throw new FlowError(`${u?.name ?? "This person"} isn't on the team list in Flyra yet. Add them there first, or pick someone else.`);
+  return u.flyra_id;
 }
-/** Books the job in Flyra and returns its id there. A lost answer is never repeated, so a customer is not booked twice. */
+
+export type NewJob = { contactId: string; title: string; start: Date; end: Date; notes: string; total: number; person: string | null; tell: boolean };
+/** Books the job in Flyra and returns its id there. A lost answer is never repeated, so nobody is booked twice. */
 export async function createJob(tx: Tx, locationId: string, j: NewJob): Promise<string> {
-  const body = await jobBody(tx, j);
-  const r = data(await live(locationId, (c) => c.request<Any>("POST", "/jobs", { body, once: "booking this job", live: true })));
-  const id = r.job_id ?? r.id;
-  if (!id) throw new FlowError("Flyra did not confirm booking this job. Check there before trying again.");
-  await linkCustomer(tx, locationId, j.contactId, r.customer_id);
-  return String(id);
-}
-
-const linkCustomer = (tx: Tx, locationId: string, contactId: string, customerId: unknown) => customerId ? tx`update contacts set flyra_customer_id = ${String(customerId)} where id = ${contactId} and flyra_customer_id is null
-  and not exists (select 1 from contacts where location_id = ${locationId} and flyra_customer_id = ${String(customerId)})` : null;
-
-/** Ties our copy of a job to the one just made in Flyra. A refresh may have brought that one in already. */
-export async function linkJob(tx: Tx, locationId: string, jobId: string, flyraId: string) {
-  await tx`delete from work_orders where location_id = ${locationId} and flyra_id = ${flyraId} and id <> ${jobId}`;
-  await tx`update work_orders set flyra_id = ${flyraId}, flyra_pushed_at = now(), flyra_seen_at = now() where id = ${jobId}`;
+  const [c] = await tx<Any[]>`select first_name, last_name, email::text, phone, flyra_customer_id from contacts where id = ${j.contactId}`;
+  if (!c?.flyra_customer_id && ((!c?.first_name && !c?.last_name) || (!c.email && !c.phone))) throw new FlowError("Add the customer's name and a phone number or email first, so the job can be booked.");
+  const person = await employeeId(tx, locationId, j.person);
+  const r = await live(locationId, (f) => act(f, "create_job", {
+    ...(c.flyra_customer_id ? { customer_id: c.flyra_customer_id } : { customer: { first_name: some(c.first_name ?? c.last_name), last_name: some(c.first_name ? c.last_name : null), email: some(c.email), mobile_phone: some(c.phone) } }),
+    service: j.title, scheduled_start: j.start.toISOString(), scheduled_end: j.end.toISOString(), notes: some(j.notes), price: j.total > 0 ? j.total : undefined,
+    dispatched_employee_ids: person ? [person] : undefined, send_confirmation: j.tell,
+  }, "booking this job"));
+  const id = rawId(r.job_id ?? r.job?.job_id ?? r.job?.id ?? r.id), customer = rawId(r.customer_id ?? r.job?.customer_id);
+  if (!id) throw new FlowError("The job is booked in Flyra. It shows up here in a few minutes, so please don't add it again.");
+  if (customer) await withSystem((sys) => sys`update contacts set flyra_customer_id = ${customer} where id = ${j.contactId} and flyra_customer_id is null
+    and not exists (select 1 from contacts where location_id = ${locationId} and flyra_customer_id = ${customer})`);
+  // A refresh may have brought the new job in already.
+  await withSystem((sys) => sys`delete from work_orders where location_id = ${locationId} and flyra_id = ${id}`);
+  return id;
 }
 
 /** Queues a lead typed in here. The refresh then brings back its place in Flyra's pipeline. */
@@ -58,7 +81,7 @@ export async function pushLead(contactId: string) {
   const { client } = await flyraFor(c.location_id);
   const r = await client.request<Any>("POST", "/leads", { body: { first_name: some(c.first_name), last_name: some(c.last_name), email: some(c.email), phone: some(c.phone), postal_code: some(c.postal_code), source: some(c.source), notes: some(c.customer_concerns), external_lead_id: c.id } })
     .catch((e) => { if (e instanceof FlyraError && e.status === 409 && e.body.duplicate_lead_id) return { id: e.body.duplicate_lead_id } as Any; throw e; });
-  const id = data(r).id ?? data(r).lead_id;
+  const id = rawId(data(r).id ?? data(r).lead_id);
   if (id) await withSystem((tx) => tx`update contacts set flyra_lead_id = ${String(id)} where id = ${c.id} and not exists (select 1 from contacts where location_id = ${c.location_id} and flyra_lead_id = ${String(id)})`);
 }
 
@@ -83,7 +106,8 @@ export async function sendText(locationId: string, m: { id: string; phone: strin
   const { client } = await flyraFor(locationId);
   try {
     const r = data(await client.request<Any>("POST", "/messages", { body: { to_phone: m.phone, body: m.body, idempotency_key: m.id } }));
-    return { id: String(r.thread_message_id ?? r.message_id ?? `own_${m.id}`) };
+    const id = rawId(r.thread_message_id ?? r.message_id);
+    return { id: id ? `msg_${id}` : `own_${m.id}` };
   } catch (e) {
     if (!(e instanceof FlyraError)) throw e;
     throw new SendError(e.message, e.retryable, { optedOut: /opt(ed)?[ _-]?out|unsubscrib/i.test(`${e.code} ${e.body.error ?? ""}`) });

@@ -24,3 +24,6 @@ alter table public.channel_settings add constraint channel_settings_sms_via_chec
 
 -- When the next automatic refresh is due. Taking the slot moves it on, so many open tabs still cause one refresh.
 alter table public.integration_connections add column next_sync_at timestamptz;
+
+alter table public.opportunity_stage_history drop constraint opportunity_stage_history_source_check;
+alter table public.opportunity_stage_history add constraint opportunity_stage_history_source_check check (source in ('ghl', 'steady_os', 'flyra'));

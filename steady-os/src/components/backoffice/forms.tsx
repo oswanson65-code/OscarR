@@ -71,11 +71,11 @@ export function EstimateForm({ contact, items, people, taxRate, value, expiresOn
 }
 
 export type JobValue = { id: string; kind: JobKind; title: string; date: string; time: string; hours: number; assignee: string | null; address: string; mustRead: string; notes: string; lines: Line[]; discount: number };
-export function JobForm({ contact, items, people, taxRate, value, date = "", showPrices = true }: Shared & { value?: JobValue; date?: string; showPrices?: boolean }) {
+export function JobForm({ contact, items, people, taxRate, value, date = "", showPrices = true, flyra = false }: Shared & { value?: JobValue; date?: string; showPrices?: boolean; flyra?: boolean }) {
   const { company } = useCompany();
   const [c, setC] = useState(contact);
   const [v, setV] = useState({ kind: value?.kind ?? ("installation" as JobKind), title: value?.title ?? "", date: value?.date ?? date, time: value?.time ?? (date ? "09:00" : ""), hours: String(value?.hours ?? 2),
-    assignee: value?.assignee ?? null, address: value?.address ?? "", mustRead: value?.mustRead ?? "", notes: value?.notes ?? "", discount: String(value?.discount || "") });
+    assignee: value?.assignee ?? null, address: value?.address ?? "", mustRead: value?.mustRead ?? "", notes: value?.notes ?? "", discount: String(value?.discount || ""), tell: false });
   const [lines, setLines] = useState(() => (value ? toDraft(value.lines) : []));
   const { pending, run } = useRun();
   const on = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
@@ -91,6 +91,7 @@ export function JobForm({ contact, items, people, taxRate, value, date = "", sho
           <Field label="Start time">{(id) => <Input id={id} type="time" value={v.time} onChange={on("time")} />}</Field>
           <Field label="Hours">{(id) => <Input id={id} type="number" min="0.25" max="24" step="0.25" value={v.hours} onChange={on("hours")} required />}</Field>
         </div>
+        {flyra && v.date && (!value || v.date !== value.date || v.time !== value.time) && <label className="flex items-center gap-2 text-[13.5px] sm:col-span-2"><input type="checkbox" checked={v.tell} onChange={(e) => setV({ ...v, tell: e.target.checked })} /> {value?.date ? "Tell the customer about the new time" : "Send the customer your booking confirmation"}</label>}
         <Field label="Address" hint={value ? undefined : "Leave empty to use the customer's address."} className="sm:col-span-2">{(id) => <Input id={id} value={v.address} onChange={on("address")} maxLength={300} />}</Field>
         <Field label="Must read before arriving (optional)" className="sm:col-span-2">{(id) => <Input id={id} value={v.mustRead} onChange={on("mustRead")} placeholder="Gate code, dog in the yard…" maxLength={1000} />}</Field>
         <Field label="Notes (optional)" className="sm:col-span-2">{(id) => <Textarea id={id} rows={3} value={v.notes} onChange={on("notes")} maxLength={5000} />}</Field>

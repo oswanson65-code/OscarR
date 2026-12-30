@@ -22,6 +22,7 @@ export async function GET(req: NextRequest) {
   }
   // Keep webhook payloads for 90 days (data retention).
   await withSystem((tx) => tx`delete from webhook_events where received_at < now() - interval '90 days'`);
+  await withSystem((tx) => tx`delete from sync_runs where started_at < now() - interval '14 days'`);
   await withSystem((tx) => tx`delete from jobs where status = 'succeeded' and updated_at < now() - interval '14 days'`);
   return NextResponse.json({ queued: conns.length });
 }

@@ -60,7 +60,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       }
       case "company": return { kind: "company" as const, fields: await loadFields(tx, ctx.organization.id) };
       case "office": return { kind: "office" as const, s: await loadSettings(tx, loc) };
-      case "channels": return { kind: "channels" as const, s: await loadChannels(tx, loc), people: await team(tx, loc), flyra: await flyraOn(tx, loc) };
+      case "channels": return { kind: "channels" as const, s: await loadChannels(tx, loc), people: await team(tx, loc), flyra: await withSystem((sys) => flyraOn(sys, loc)) };
       case "leads": {
         const [page] = await withSystem((sys) => sys<{ name: string; id: string; last: Date | null; error: string | null }[]>`select page_name as name, page_id as id, last_lead_at as last, last_error as error from meta_pages where location_id = ${loc}`);
         return { kind: "leads" as const, s: await loadChannels(tx, loc), page: page ? { name: page.name, id: page.id, lastLead: page.last ? ago(page.last) : null, error: page.error } : null };
