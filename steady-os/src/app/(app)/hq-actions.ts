@@ -46,7 +46,7 @@ const contentSchema = z.object({
   review_days: z.number().int().min(1).max(1500).nullable().default(null), links: z.array(z.object({ to: short(100), rel: z.enum(["related", "lesson"]).optional(), section: short(120).optional() })).max(200).default([]),
 });
 
-export type SaveInput = { id?: string | null; base?: string | null; local?: boolean; mode: "draft" | "submit" | "publish"; note?: string; ack?: boolean; content: Content };
+export type SaveInput = { id?: string | null; base?: string | null; local?: boolean; mode: "draft" | "submit" | "publish"; note?: string; ack?: boolean; course?: string; content: Content };
 export async function saveItem(input: SaveInput): Promise<Result> {
   try {
     const ctx = await requireAction("hq.edit");
@@ -57,8 +57,18 @@ export async function saveItem(input: SaveInput): Promise<Result> {
     }
     const content = { ...c, file_type: c.file_name ? fileType(c.file_name) : null };
     const mode = z.enum(["draft", "submit", "publish"]).parse(input.mode);
-    const [r] = await withUser(ctx.userId, (tx) => tx<{ r: { slug: string; state: string } }[]>`
-      select hq_save(${ctx.organization.id}, ${input.local || input.base ? ctx.location.id : null}, ${input.id ? uuid.parse(input.id) : null}, ${input.base ? uuid.parse(input.base) : null}, ${tx.json(content as never)}, ${mode}, ${short(1000).parse(input.note ?? "")}, ${!!input.ack}) as r`);
+    const r = await withUser(ctx.userId, async (tx) => {
+      const [r] = await tx<{ r: { id: string; slug: string; state: string } }[]>`
+      select hq_save(${ctx.organization.id}, ${input.local || input.base ? ctx.location.id : null}, ${input.id ? uuid.parse(input.id) : null}, ${input.base ? uuid.parse(input.base) : null}, ${tx.json(content as never)}, ${mode}, ${short(1000).parse(input.note ?? "")}, ${!!input.ack}) as r`;
+      if (input.course && r.r.state !== "proposed") {
+        // The course keeps its own contents and approval; this only adds one line at the end of it.
+        const [k] = await tx<{ c: Content | null; id: string }[]>`select id, hq_content(id) as c from hq_items where id = ${uuid.parse(input.course)} and kind = 'course'`;
+        if (!k?.c) throw new AuthzError("You can't change that course.");
+        const links = k.c.links ?? [];
+        if (!links.some((l) => l.to === r.r.id)) await tx`select hq_save(${ctx.organization.id}, null, ${k.id}, null, ${tx.json({ ...k.c, links: [...links, { to: r.r.id, rel: "lesson", section: links.at(-1)?.section ?? "" }] } as never)}, ${mode === "publish" ? "publish" : "submit"}, ${`Added ${c.title}`})`;
+      }
+      return r;
+    });
     const said = { draft: "Draft saved", review: "Sent for approval", approved: "Published", proposed: "Your change was sent for approval. The current version stays up until then." }[r.r.state];
     return done(said, hrefFor({ kind: c.kind, slug: r.r.slug }));
   } catch (e) { return fail(e); }

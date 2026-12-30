@@ -6,6 +6,7 @@ import { withUser } from "@/lib/db";
 import { getAppContext, LOCATION_COOKIE } from "@/lib/auth/context";
 import { DEV_SESSION_COOKIE } from "@/lib/auth/session";
 import { env } from "@/lib/env";
+import { find, type Hit } from "@/lib/hq/data";
 import { supabaseServer } from "@/lib/supabase/server";
 
 export async function switchLocation(locationId: string) {
@@ -40,11 +41,11 @@ export async function markAllNotificationsRead() {
 export type SearchHit = { kind: "contact" | "opportunity" | "conversation" | "job" | "estimate" | "invoice"; id: string; label: string; detail: string; href: string };
 
 /** Global search across contacts, opportunities, conversations and back office documents in the active location (RLS applies). */
-export async function globalSearch(q: string): Promise<SearchHit[]> {
+export async function globalSearch(q: string): Promise<{ records: SearchHit[]; docs: Pick<Hit, "id" | "slug" | "kind" | "title" | "department" | "status">[] }> {
   const query = z.string().trim().min(2).max(80).safeParse(q);
-  if (!query.success) return [];
+  if (!query.success) return { records: [], docs: [] };
   const ctx = await getAppContext();
-  if (!ctx) return [];
+  if (!ctx) return { records: [], docs: [] };
   const like = `%${query.data.replace(/[%_\\]/g, (m) => "\\" + m)}%`;
   const loc = ctx.location.id;
   return withUser(ctx.userId, async (tx) => {
@@ -80,6 +81,7 @@ export async function globalSearch(q: string): Promise<SearchHit[]> {
       where d.title ilike ${like} or c.full_name ilike ${like} or d.number::text = ${query.data.replace(/^#/, "")} order by d.created_at desc limit 9`) {
       hits.push({ kind: r.kind, id: r.id, label: `${r.kind[0].toUpperCase()}${r.kind.slice(1)}${r.number ? ` #${r.number}` : ""}`, detail: [r.title, r.full_name].filter(Boolean).join(" · "), href: `/${r.kind}s/${r.id}` });
     }
-    return hits;
+    const docs = ctx.permissions.has("hq.view") ? (await find(tx, ctx, query.data, { limit: 8 })).map(({ id, slug, kind, title, department, status }) => ({ id, slug, kind, title, department, status })) : [];
+    return { records: hits, docs };
   });
 }

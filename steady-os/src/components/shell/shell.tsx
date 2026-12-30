@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useTheme } from "next-themes";
 import { DropdownMenu, Popover } from "radix-ui";
-import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, Building2, X, MapPin, Check, Sparkles, Maximize2, Plus } from "lucide-react";
+import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, Building2, X, MapPin, Check, Sparkles, Maximize2, Plus, CircleHelp } from "lucide-react";
 import { useCompany } from "@/components/company";
 import { Chat } from "@/components/ai/chat";
 import type { NavGroup, NavItem } from "@/lib/nav/items";
@@ -23,7 +23,7 @@ import {
 type Props = {
   nav: NavGroup[];
   /** The pages this person uses every day, and the rest. */
-  daily: { main: NavGroup; more: NavGroup[] };
+  daily: { main: NavGroup; extra?: NavGroup[]; more: NavGroup[] };
   create: Pick<NavItem, "label" | "href" | "icon">[];
   user: { email: string; name: string | null; roles: Role[] };
   locations: LocationSummary[];
@@ -33,6 +33,8 @@ type Props = {
   /** Things waiting per screen, shown as a small count next to its name. */
   counts?: Record<string, number>;
   aiEnabled?: boolean;
+  /** Steady HQ is on: search covers company knowledge first and Ask Steady always has a page. */
+  hq?: boolean;
   children: React.ReactNode;
 };
 
@@ -56,7 +58,7 @@ function Count({ n, className }: { n: number; className?: string }) {
   );
 }
 
-export function Shell({ nav, daily, create, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, children }: Props) {
+export function Shell({ nav, daily, create, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, hq = false, children }: Props) {
   const { company, t } = useCompany();
   const [aiOpen, setAiOpen] = useState(false);
   const collapsed = useSyncExternalStore(subscribeSidebar, () => localStorage.getItem(SIDEBAR_KEY) === "collapsed", () => false);
@@ -106,7 +108,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
     return (
       <nav aria-label="Main" className="flex h-full flex-col">
         <div className={cn("flex h-16 items-center gap-2 px-4", !wide && "justify-center px-0")}>
-          <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-lg" aria-label={t("Steady CRM home")}>
+          <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-lg" aria-label={`${company.product} home`}>
             {brand.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={brand.logoUrl} alt="" className="size-8 rounded-[9px]" />
@@ -122,7 +124,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
         {wide && <LocationSwitcher locations={locations} activeId={activeLocationId} />}
         {create.length > 0 && <CreateMenu items={create} wide={wide} onPick={() => setMobileOpen(false)} />}
         <div className="flex-1 overflow-y-auto px-3 pb-3 pt-1">
-          {[daily.main, ...(showMore ? daily.more : [])].map((g) => (
+          {[daily.main, ...(daily.extra ?? []), ...(showMore ? daily.more : [])].map((g) => (
             <div key={g.label} className="mb-4">
               {wide && g.label && <div className="px-2.5 pb-1.5 text-[11.5px] font-medium text-muted/80">{g.label}</div>}
               <ul className="space-y-0.5">
@@ -152,7 +154,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
           ))}
           {daily.more.length > 0 && !inMore && (
             <button onClick={() => setMore(!more)} aria-expanded={more} aria-label={more ? "Show fewer pages" : "Show more pages"} className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted hover:bg-surface-muted hover:text-foreground", !wide && "justify-center px-0")}>
-              <ChevronsUpDown className="size-4" aria-hidden />{wide && (more ? "Fewer pages" : "More pages")}
+              <ChevronsUpDown className="size-4" aria-hidden />{wide && (more ? "Fewer pages" : hq ? "Customers, jobs and money" : "More pages")}
             </button>
           )}
         </div>
@@ -180,7 +182,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur-xl md:px-6">
-          <Link href="/" className="flex items-center gap-2 [--wm-bg:var(--background)] md:hidden" aria-label={t("Steady CRM home")}>
+          <Link href="/" className="flex items-center gap-2 [--wm-bg:var(--background)] md:hidden" aria-label={`${company.product} home`}>
             {company.home ? <><LogoMark className="size-7" /><Wordmark /></> : <><Initial name={company.name} brand={brand} className="size-7 text-[13px]" /><span className="max-w-[40vw] truncate text-[16px] font-semibold tracking-[-0.02em]">{company.name}</span></>}
           </Link>
           <button
@@ -188,7 +190,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
             className="hidden h-10 w-full max-w-md items-center gap-2.5 rounded-lg border bg-surface px-4 text-[13.5px] text-muted transition-colors hover:border-primary/40 md:flex"
           >
             <Search className="size-4" />
-            <span>Search customers, jobs, invoices or pages</span>
+            <span>{hq ? "Search procedures, answers, files, customers" : "Search customers, jobs, invoices or pages"}</span>
             <kbd className="ml-auto rounded-md border bg-surface-muted px-1.5 py-0.5 font-sans text-[11px]">⌘K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-1">
@@ -204,6 +206,11 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
                 <Sparkles className="size-4" />
                 <span className="hidden sm:inline">Ask {company.ai}</span>
               </button>
+            )}
+            {hq && !aiEnabled && pathname !== "/ask" && (
+              <Link href="/ask" className="mr-1 flex h-9 items-center gap-1.5 rounded-full border bg-surface px-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary-soft sm:px-3.5" aria-label="Ask Steady">
+                <CircleHelp className="size-4" /><span className="hidden sm:inline">Ask Steady</span>
+              </Link>
             )}
             <ThemeToggle />
             <Notifications initialUnread={unread} locations={locations} activeId={activeLocationId} />
@@ -251,7 +258,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
           </aside>
         </div>
       )}
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} nav={nav} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} nav={nav} hq={hq} />
       <Toaster />
     </div>
   );

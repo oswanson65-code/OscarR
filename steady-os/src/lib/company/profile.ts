@@ -91,7 +91,7 @@ export function toCompany(o: CompanyRow): Company {
   return {
     id: o.id, name, template, home: o.is_home, profile: resolveProfile(template, o.profile),
     features: Object.fromEntries(FEATURE_IDS.map((k) => [k, f[k] !== false])) as Record<FeatureId, boolean>,
-    product: o.is_home ? "Steady CRM" : `${name} CRM`, ai: o.is_home ? "Steady AI" : "AI assistant",
+    product: o.is_home ? "Steady HQ" : `${name} CRM`, ai: o.is_home ? "Steady AI" : "AI assistant",
   };
 }
 
