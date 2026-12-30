@@ -7,7 +7,7 @@ import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { withUser } from "@/lib/db";
 import { courses, getItem, here, people, seen } from "@/lib/hq/data";
 import { DEPTS, embed, hrefFor, isDrive, KINDS, LEVELS, size, SOURCES, type Data, type Item, type Kind, type Status } from "@/lib/hq/types";
-import { AckBar, AssignForm, Finish, NoteBox, SaveButton, StatusButtons, Steps } from "@/components/hq/actions";
+import { AckBar, AskManagement, AssignForm, Finish, NoteBox, SaveButton, StatusButtons, Steps } from "@/components/hq/actions";
 import { Block, longDay, Markdown, Row, Rows, StatusBadge } from "@/components/hq/parts";
 import { Badge } from "@/components/ui/basic";
 import { Button } from "@/components/ui/button";
@@ -109,6 +109,7 @@ export default async function ItemPage({ params, searchParams }: P) {
       <footer className="space-y-4 border-t pt-4 text-[13px] text-muted">
         <p>{[`Version ${i.version}`, i.reviewed_at && `reviewed ${longDay(i.reviewed_at)}`, reviewBy && `next review ${longDay(reviewBy)}`, d.owner && `owner ${d.owner}`].filter(Boolean).join(" · ")}<br />
           Source: {SOURCES[i.source_kind]}{i.source_url && !["file", "video", "link"].includes(i.kind) && <>, <a href={i.source_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">open it <ArrowRight className="inline size-3" /></a></>}{d.m?.ack_at && !late && <><br />You confirmed it on {longDay(d.m.ack_at)}</>}</p>
+        {!edit && <details><summary className="cursor-pointer py-1">Suggest a change</summary><div className="mt-2"><AskManagement question={`Change to “${i.title}”`} /></div></details>}
         {edit && <>
           <p>For {i.level !== "team" ? LEVELS[i.level].toLowerCase() : i.audience.length ? i.audience.map((r) => ROLE_LABELS[r].toLowerCase()).join(", ") : "every employee, not subcontractors"}</p>
           {d.used.length > 0 && <p>Used in: {d.used.map((u, n) => <span key={u.id}>{n > 0 && ", "}<Link href={hrefFor(u)} className="text-primary hover:underline">{u.title}</Link></span>)}. Check these when you change it.</p>}

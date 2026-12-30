@@ -8,7 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useRun } from "@/components/backoffice/use-run";
 import { convert, moveWork, removeWork, saveWork, startLaunch } from "@/app/(app)/hq-actions";
 import type { Work } from "@/lib/hq/data";
-import { DEPT_IDS, DEPTS, hrefFor, type Kind } from "@/lib/hq/types";
+import { hrefFor, type Kind } from "@/lib/hq/types";
 import { cn } from "@/lib/ui/cn";
 
 type Person = { id: string; name: string };
@@ -79,7 +79,6 @@ export function Capture({ start = false }: { start?: boolean }) {
   const [title, setTitle] = useState(""), [kind, setKind] = useState<(typeof CAPTURE)[number][0]>("idea"), [detail, setDetail] = useState("");
   return (
     <form className="space-y-3 rounded-xl border p-4" onSubmit={(e) => { e.preventDefault(); run(() => saveWork({ kind, title, detail, level: "founder" }), () => { setTitle(""); setDetail(""); }); }}>
-      {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
       <Input aria-label="Capture something" autoFocus={start} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What’s on your mind?" className="h-12 text-[16px]" />
       {title && <Textarea aria-label="Details" rows={2} value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="Details (optional)" />}
       <div className="flex flex-wrap items-center justify-between gap-3"><div role="group" aria-label="What it is" className="flex flex-wrap gap-1.5">{CAPTURE.map(([k, l]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={cn("h-9 rounded-lg px-3 text-[13.5px]", kind === k ? "bg-primary-soft font-medium text-primary" : "text-muted hover:text-foreground")}>{l}</button>)}</div><Button type="submit" disabled={pending || title.trim().length < 2}>Save</Button></div>

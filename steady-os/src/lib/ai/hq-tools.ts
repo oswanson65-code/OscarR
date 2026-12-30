@@ -28,7 +28,7 @@ export const HQ_TOOLS: AiTool[] = [
       if (!d || d.status !== "approved") return { data: { error: "There is no approved document with that name that this person can see." }, summary: "Not found" };
       const [more] = await tx<{ owner: string | null; related: { title: string; kind: string; slug: string }[] | null }[]>`select (select coalesce(full_name, email::text) from profiles where id = ${d.owner_id}) as owner,
         (select jsonb_agg(jsonb_build_object('title', t.title, 'kind', t.kind, 'slug', t.slug)) from hq_links k join hq_items t on t.id = k.to_id where k.from_id = ${d.id} and t.status = 'approved') as related`;
-      const { quiz: _quiz, ...content } = d.data;
+      const content = { ...d.data, quiz: undefined };
       return {
         data: { title: d.title, type: d.kind, summary: d.summary, text: d.body.slice(0, 20_000), content, version: d.version, last_reviewed: day(d.reviewed_at), source: SOURCES[d.source_kind], source_url: d.source_url, escalation_contact: d.data.escalate ?? more?.owner ?? null, file: d.file_name, related: (more?.related ?? []).map((r) => ({ title: r.title, type: r.kind, href: hrefFor(r) })), href: hrefFor(d) },
         summary: `Read ${d.title}`, count: 1,

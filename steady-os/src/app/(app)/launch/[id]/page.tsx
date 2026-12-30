@@ -31,7 +31,7 @@ export default async function Launch({ params }: { params: Promise<{ id: string 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <header><Link href={d.manage ? "/launch" : "/work"} className="mb-3 inline-flex min-h-8 items-center gap-1.5 text-[13px] text-muted hover:text-foreground"><ArrowLeft className="size-3.5" /> {d.manage ? "Locations" : "My work"}</Link>
-        <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] md:text-[30px]">{d.launch?.title ?? d.steps[0].parent}</h1>
+        <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] md:text-[30px]">{d.launch?.title ?? "Your launch steps"}</h1>
         {d.manage && <p className={`mt-1.5 text-[15px] font-medium ${must.length ? "text-danger" : "text-success"}`}>{must.length ? `Not ready to open. ${must.length} must-do ${must.length === 1 ? "step is" : "steps are"} unfinished.` : "Every must-do step is finished."}</p>}
         <p className="mt-0.5 text-[14px] text-muted">{d.steps.filter(ok).length} of {d.steps.length} steps done{d.manage && nobody.length > 0 && `, ${nobody.length} without an owner`}</p></header>
       {blocked.length > 0 && <Block title="Blocked"><ul className="divide-y border-y">{blocked.map(row)}</ul></Block>}

@@ -262,7 +262,7 @@ begin
     end if;
   end if;
   if new.status = 'done' and (tg_op = 'INSERT' or old.status <> 'done') then
-    select string_agg(title, ', ') into waiting from hq_work where id = any (new.depends_on) and status not in ('done', 'dropped');
+    select string_agg(title, ', ') into waiting from hq_work where id = any (new.depends_on) and status <> 'dropped' and (status <> 'done' or (needs_approval and approved_at is null));
     if waiting is not null then raise exception 'Finish this first: %', waiting using errcode = 'P0001'; end if;
     new.done_at := now();
   elsif new.status <> 'done' then new.done_at := null; new.approved_at := null; new.approved_by := null; end if;

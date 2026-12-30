@@ -98,7 +98,7 @@ export function recommend(c: Call, now = new Date()): Result {
     if (W.has('spots') && !hard) r.skip.push(['Softener', `${n.hard.toFixed(1)} grains is soft water.`]);
     if (W.has('iron') && !iron) r.skip.push(['Iron system', 'The lab numbers are within the guide levels. Look at old pipes or the water heater for the stains.']);
     if (W.has('ph') && n.ph >= LIMIT.phLow) r.skip.push(['pH booster', `pH ${n.ph} isn’t acidic.`]);
-    if (W.has('drink')) H.has('ro') ? (service = true, check('They already have reverse osmosis. Find out when the filters were last changed.')) : put(c.sink === 'tight' ? 'ro7' : 'ro5', 'Drinking water at its own faucet');
+    if (W.has('drink') && H.has('ro')) { service = true; check('They already have reverse osmosis. Find out when the filters were last changed.'); } else if (W.has('drink')) put(c.sink === 'tight' ? 'ro7' : 'ro5', 'Drinking water at its own faucet');
     check('Every well system needs Oscar’s sign-off before you give a price.');
     if (r.items.length) r.status = 'review';
   }

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Bookmark, Check, CircleHelp } from "lucide-react";
 import { Badge, Input, Label, Select, Textarea } from "@/components/ui/basic";
-import { Button, type ButtonProps } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { useRun } from "@/components/backoffice/use-run";
@@ -92,13 +92,13 @@ export function Finish({ id, quiz, passed, practical, signedOff, next }: { id: s
 /** For whoever can approve: what to do with this document. */
 export function StatusButtons({ id, status }: { id: string; status: string }) {
   const { pending, run } = useRun();
-  const B = ({ to, children, ...p }: { to: "approved" | "draft" | "archived" | "checked" } & ButtonProps) => <Button size="sm" disabled={pending} onClick={() => run(() => setStatus([id], to))} {...p}>{children}</Button>;
+  const to = (s: "approved" | "draft" | "archived" | "checked") => ({ size: "sm" as const, disabled: pending, onClick: () => run(() => setStatus([id], s)) });
   return (
     <div className="flex flex-wrap gap-2">
-      {status !== "approved" && status !== "archived" && <B to="approved"><Check /> Approve</B>}
-      {status === "review" && <B to="draft" variant="secondary">Back to draft</B>}
-      {status === "approved" && <B to="checked" variant="secondary">Still correct</B>}
-      {status === "archived" ? <B to="draft" variant="secondary">Restore as draft</B> : <B to="archived" variant="ghost">Archive</B>}
+      {status !== "approved" && status !== "archived" && <Button {...to("approved")}><Check /> Approve</Button>}
+      {status === "review" && <Button {...to("draft")} variant="secondary">Back to draft</Button>}
+      {status === "approved" && <Button {...to("checked")} variant="secondary">Still correct</Button>}
+      {status === "archived" ? <Button {...to("draft")} variant="secondary">Restore as draft</Button> : <Button {...to("archived")} variant="ghost">Archive</Button>}
     </div>
   );
 }
