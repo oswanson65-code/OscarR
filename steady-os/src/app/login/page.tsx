@@ -3,7 +3,7 @@ import { getAppContext } from "@/lib/auth/context";
 import { devAuthAllowed, env } from "@/lib/env";
 import { sql } from "@/lib/db";
 import { LoginForms } from "./forms";
-import { Logo } from "@/components/brand/logo";
+import { Logo, TabIcon } from "@/components/brand/logo";
 import { devSignIn } from "./actions";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 
@@ -21,8 +21,8 @@ export default async function LoginPage() {
   return (
     <div className="relative grid min-h-screen place-items-center overflow-hidden bg-background px-4 py-10">
       <div className="relative w-full max-w-[400px]">
-        <div className="mb-8 flex justify-center [--wm-bg:var(--background)]">
-          <Logo size="lg" />
+        <div className="mb-8 flex justify-center">
+          <TabIcon home name="Steady Water Co." brand={null} /><Logo className="h-16" />
         </div>
         <div className="rounded-2xl border bg-surface p-6 shadow-card sm:p-7">
           <h1 className="text-[22px] font-semibold tracking-[-0.03em]">Welcome back</h1>

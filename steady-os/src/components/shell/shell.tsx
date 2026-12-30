@@ -13,7 +13,7 @@ import type { LocationSummary, Brand } from "@/lib/auth/context";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { cn } from "@/lib/ui/cn";
 import { NavIcon } from "@/components/shell/icons";
-import { Initial, LogoMark, Wordmark } from "@/components/brand/logo";
+import { Initial, Logo, LogoMark, TabIcon } from "@/components/brand/logo";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { Toaster } from "@/components/ui/toast";
 import {
@@ -110,8 +110,8 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
             {brand.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={brand.logoUrl} alt="" className="size-8 rounded-[9px]" />
-            ) : company.home ? <LogoMark /> : <Initial name={company.name} brand={brand} />}
-            {wide && (company.home ? <Wordmark /> : <span className="truncate text-[16px] font-semibold tracking-[-0.02em]">{company.name}</span>)}
+            ) : company.home ? (wide ? <Logo /> : <LogoMark />) : <Initial name={company.name} brand={brand} />}
+            {wide && (brand.logoUrl || !company.home) && <span className="truncate text-[16px] font-semibold tracking-[-0.02em]">{company.name}</span>}
           </Link>
           {isMobile && (
             <button className="ml-auto rounded-full p-2 text-muted hover:bg-surface-muted hover:text-foreground" onClick={() => setMobileOpen(false)} aria-label="Close menu">
@@ -171,6 +171,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
 
   return (
     <div style={brandStyle} className="flex min-h-screen">
+      <TabIcon home={company.home} name={company.name} brand={brand} />
       <aside className={cn("sticky top-0 hidden h-screen shrink-0 border-r bg-surface md:block", collapsed ? "w-[68px]" : "w-64")}>{sidebar(false)}</aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
@@ -180,8 +181,8 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur-xl md:px-6">
-          <Link href="/" className="flex items-center gap-2 [--wm-bg:var(--background)] md:hidden" aria-label={t("Steady CRM home")}>
-            {company.home ? <><LogoMark className="size-7" /><Wordmark /></> : <><Initial name={company.name} brand={brand} className="size-7 text-[13px]" /><span className="max-w-[40vw] truncate text-[16px] font-semibold tracking-[-0.02em]">{company.name}</span></>}
+          <Link href="/" className="flex items-center gap-2 md:hidden" aria-label={t("Steady CRM home")}>
+            {company.home ? <Logo className="h-8" /> : <><Initial name={company.name} brand={brand} className="size-7 text-[13px]" /><span className="max-w-[40vw] truncate text-[16px] font-semibold tracking-[-0.02em]">{company.name}</span></>}
           </Link>
           <button
             onClick={() => setPaletteOpen(true)}
