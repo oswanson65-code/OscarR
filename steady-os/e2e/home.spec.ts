@@ -8,7 +8,7 @@ async function signIn(page: Page, role: string) {
 
 test("a technician is walked through a job and on to the next one", async ({ page }) => {
   await signIn(page, "technician");
-  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/today");
   await expect(page.getByText(/^0 of \d done today/)).toBeVisible();
   const customer = await page.locator("main h2").first().innerText();
   await page.getByRole("button", { name: "I'm on my way" }).click();
@@ -39,7 +39,8 @@ test("a technician can't reach other people's work or booking", async ({ page })
 
 test("a sales rep works the list one person at a time", async ({ page }) => {
   await signIn(page, "sales-rep");
-  await page.getByRole("link", { name: "Start" }).click();
+  await page.goto("/today");
+  await page.getByRole("link", { name: "Start", exact: true }).click();
   await expect(page).toHaveURL(/\/next\?for=sales/);
   // Skip to someone to call.
   for (let i = 0; i < 40 && !(await page.getByRole("button", { name: "We talked" }).isVisible()); i++) {
@@ -64,5 +65,7 @@ test("every role has a home that fits a phone", async ({ page }) => {
     await signIn(page, role);
     await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), role).toBeLessThanOrEqual(0);
+    await page.goto("/today");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${role} today`).toBeLessThanOrEqual(0);
   }
 });

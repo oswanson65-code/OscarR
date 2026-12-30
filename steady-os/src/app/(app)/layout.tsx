@@ -11,7 +11,7 @@ import { freshenLocation } from "@/lib/jobs/freshen";
 import { aiConfigured } from "@/lib/ai/provider";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const product = (await getAppContext())?.company.product ?? "Steady CRM";
+  const product = (await getAppContext())?.company.product ?? "Steady HQ";
   return { title: { default: product, template: `%s · ${product}` } };
 }
 

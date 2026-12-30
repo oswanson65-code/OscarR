@@ -28,7 +28,7 @@ const MESSAGES: Record<string, string> = {
   invalid_state: "That connection attempt expired or was started by someone else. Start again.",
   token_exchange_failed: "GoHighLevel did not accept the authorization. Check the app's client ID, secret and redirect URL.",
   location_mismatch: "That GoHighLevel sub-account is different from the one already mapped to this location.",
-  already_mapped: "That GoHighLevel sub-account is already connected to another Steady CRM location.",
+  already_mapped: "That GoHighLevel sub-account is already connected to another Steady HQ location.",
   not_a_location_install: "GoHighLevel did not say which sub-account the app was installed on. Connect again and pick the Steady Water Co sub-account.",
   choose_one_location: "The app is installed on more than one GoHighLevel sub-account. Connect again and pick only the one for this location.",
   location_token_failed: "GoHighLevel did not issue a sub-account token for this install. Connect again; if it keeps failing, uninstall the app in GoHighLevel first.",

@@ -181,7 +181,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur-xl md:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-xl md:px-6">
           <Link href="/" className="flex items-center gap-2 [--wm-bg:var(--background)] md:hidden" aria-label={`${company.product} home`}>
             {company.home ? <><LogoMark className="size-7" /><Wordmark /></> : <><Initial name={company.name} brand={brand} className="size-7 text-[13px]" /><span className="max-w-[40vw] truncate text-[16px] font-semibold tracking-[-0.02em]">{company.name}</span></>}
           </Link>
