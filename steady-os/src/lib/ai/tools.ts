@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Tx } from "@/lib/db";
 import type { AppContext } from "@/lib/auth/context";
 import type { Permission } from "@/lib/auth/permissions";
-import { METRICS, METRIC_BY_ID, formatMetric } from "@/lib/metrics/definitions";
+import { METRICS, METRIC_BY_ID, formatMetric, readable } from "@/lib/metrics/definitions";
 import { showValue } from "@/lib/company/fields";
 import { loadFields } from "@/lib/company/load";
 import { say, sayAll, type Company } from "@/lib/company/profile";
@@ -73,7 +73,7 @@ const tools: AiTool[] = [
       const prev = previousRange(range);
       const targets = new Map((await tx<{ metric_id: string; target: number }[]>`
         select metric_id, target::float from metric_targets where location_id = ${ctx.location.id} and period = 'month'`).map((t) => [t.metric_id, t.target]));
-      const ids: string[] = i.metrics?.length ? i.metrics : LIVE_METRICS;
+      const ids = (i.metrics?.length ? i.metrics : LIVE_METRICS).filter((id: string) => readable(id, ctx.permissions));
       const metrics = [];
       for (const id of ids) {
         const def = METRIC_BY_ID[id];

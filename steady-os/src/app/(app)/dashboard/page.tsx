@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Plug, Trophy } from "lucide-react";
+import { redirect } from "next/navigation";
 import { requirePage } from "@/lib/auth/context";
 import { withUser } from "@/lib/db";
 import { formatMetric } from "@/lib/metrics/definitions";
@@ -10,7 +11,7 @@ import { leaders } from "@/lib/backoffice/leaderboard";
 import { addDays, agenda, dayName } from "@/lib/backoffice/schedule";
 import { Badge, Card } from "@/components/ui/basic";
 import { cn } from "@/lib/ui/cn";
-import { displayName, inTz, money, relative, requestNow } from "@/lib/server/format";
+import { displayName, inTz, money, relative } from "@/lib/server/format";
 import { AutoRefresh } from "@/components/shell/auto-refresh";
 import { HeroChart, type DayPoint } from "./hero-chart";
 import { RangePicker } from "./range-picker";
@@ -19,6 +20,7 @@ export const metadata = { title: "Dashboard" };
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string; day?: string }> }) {
   const ctx = await requirePage("dashboard.view");
+  if (!ctx.permissions.has("pipeline.view")) redirect("/reports"); // its sales figures would read as zero
   const sp = await searchParams;
   const loc = ctx.location.id;
   const tz = ctx.location.timezone;
@@ -29,12 +31,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     const prev = previousRange(range);
     const today = await localToday(tx, loc);
     const day = /^\d{4}-\d{2}-\d{2}$/.test(sp.day ?? "") && !Number.isNaN(Date.parse(sp.day!)) ? sp.day! : today;
-    const both = async (id: string) => { const [now, before] = await Promise.all([COMPUTE[id](tx, loc, range), COMPUTE[id](tx, loc, prev)]); return { now: now ?? 0, prev: before }; };
+    const both = async (id: string) => { const [now, before] = await Promise.all([COMPUTE[id](tx, loc, range), COMPUTE[id](tx, loc, prev)]); return { now, prev: before }; };
     // Sent together on one connection, so the page waits for one round trip instead of one per number.
     const [won, collected, leads, owed, mrr, [late], days, [goal], items, inbox, tasks, board, [{ connected }]] = await Promise.all([
       both("won_value"), both("collected_revenue"), both("total_leads"), COMPUTE.outstanding_revenue(tx, loc, range), COMPUTE.mrr(tx, loc, range),
       tx<{ owed: number; n: number; drafts: number }[]>`select coalesce(sum(total - amount_paid) filter (where status = 'sent' and due_on < ${today}::date), 0)::float as owed,
-        count(*) filter (where status = 'sent' and due_on < ${today}::date)::int as n, count(*) filter (where status = 'draft')::int as drafts from invoices where location_id = ${loc}`,
+        count(*) filter (where status = 'sent' and due_on < ${today}::date)::int as n, count(*) filter (where status = 'draft' and flyra_id is null)::int as drafts from invoices where location_id = ${loc}`,
       // One row per local calendar day in the range.
       tx<DayPoint[]>`
         with d as (
@@ -64,16 +66,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const metric = (id: string) => `/dashboard/metric/${id}?from=${d.range.from.toISOString()}&to=${d.range.to.toISOString()}&label=${encodeURIComponent(d.label)}`;
   const keep = Object.entries({ range: sp.range, from: sp.from, to: sp.to }).filter((e): e is [string, string] => !!e[1]);
   const dayLink = (n: number) => `/dashboard?${new URLSearchParams([...keep, ["day", addDays(d.day, n)]])}`;
-  const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(new Date(requestNow())));
-  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const first = ctx.fullName?.trim().split(/\s+/)[0];
   const top = Math.max(1, ...d.board.sales.map((s) => s.sold));
 
   return (
     <div className="space-y-4 md:space-y-5">
       <AutoRefresh seconds={300} />
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-[28px] font-semibold leading-[1.05] tracking-[-0.035em] md:text-[34px]">{greeting}{first ? `, ${first}` : ""}</h1>
+        <h1 className="text-[28px] font-semibold leading-[1.05] tracking-[-0.035em] md:text-[34px]">Dashboard</h1>
         <RangePicker current={d.preset} presets={PRESETS} />
       </div>
 
@@ -91,7 +90,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           {can("billing.view") && (
             <Panel title="Payments" href="/invoices">
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 px-5 pb-5">
-                <Stat label="Collected" value={money(d.collected.now)} href={metric("collected_revenue")} hint={d.label} />
+                <Stat label="Collected" value={d.collected.now === null ? "—" : money(d.collected.now)} href={metric("collected_revenue")} hint={d.label} />
                 <Stat label="Owed to you" value={money(d.owed ?? 0)} href="/invoices?status=open" hint={d.late.drafts > 0 ? `${d.late.drafts} more to send` : "On sent invoices"} />
                 <Stat label="Overdue" value={money(d.late.owed)} href="/invoices?status=overdue" hint={`${d.late.n} invoice${d.late.n === 1 ? "" : "s"}`} alert={d.late.owed > 0} />
                 <Stat label="Recurring" value={`${formatMetric(d.mrr ?? 0, "currency")}/mo`} href="/plans" hint={`${formatMetric((d.mrr ?? 0) * 12, "currency")} a year`} />

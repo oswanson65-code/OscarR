@@ -108,7 +108,7 @@ async function dueMessages(tx: Tx, loc: Loc, s: BackOfficeSettings, today: strin
   if (s.messages.invoice_reminder.on) {
     for (const r of await tx<Any[]>`select i.id, i.number, i.public_token, i.contact_id, (i.total - i.amount_paid)::float as balance, (${today}::date - i.due_on) as days, c.first_name
       from invoices i join contacts c on c.id = i.contact_id
-      where i.location_id = ${loc.id} and i.status = 'sent' and i.due_on < ${today}::date and i.due_on > ${today}::date - 30`) {
+      where i.location_id = ${loc.id} and i.flyra_id is null and i.status = 'sent' and i.due_on < ${today}::date and i.due_on > ${today}::date - 30`) {
       out.push({ kind: "invoice_reminder", key: `invoice:${r.id}:${r.days >= 14 ? 3 : r.days >= 7 ? 2 : 1}`, contactId: r.contact_id, vars: { ...base(r), link: publicUrl("i", r.public_token), balance: usd(r.balance), number: String(r.number) }, reason: `Invoice #${r.number} is ${r.days} day${r.days === 1 ? "" : "s"} overdue.` });
     }
   }

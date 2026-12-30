@@ -6,7 +6,7 @@ import { NotConnectedError } from "@/lib/ghl/client";
 import { markConnection } from "@/lib/integrations/status";
 
 export const FLYRA_VERSION = "v2026-06-01";
-const NAMES: Record<string, string> = { jobs: "Jobs", customers: "Customers", employees: "Employees", leads: "Leads", estimates: "Estimates", sms: "Text messages", conversations: "Conversations" };
+const NAMES: Record<string, string> = { jobs: "Jobs", customers: "Customers", employees: "Employees", leads: "Leads", estimates: "Estimates", invoices: "Invoices", sms: "Text messages", conversations: "Conversations" };
 
 type Body = { error?: string; code?: string; hint?: string; required_scope?: string; errors?: { field?: string; message?: string }[] } & Record<string, unknown>;
 

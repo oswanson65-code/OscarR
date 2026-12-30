@@ -7,7 +7,8 @@ type Metric = "won" | "collected" | "leads";
 type Props = {
   days: DayPoint[];
   label: string;
-  totals: Record<Metric, { now: number; prev: number | null }>;
+  /** null: there is no figure, so its tab isn't shown. */
+  totals: Record<Metric, { now: number | null; prev: number | null }>;
   /** This month's booked revenue next to the monthly goal, when one is set. */
   goal: { target: number; sold: number } | null;
 };
@@ -51,7 +52,7 @@ export function HeroChart({ days, label, totals, goal }: Props) {
   }, []);
 
   const values = days.map((d) => d[metric]);
-  const total = totals[metric].now;
+  const total = totals[metric].now ?? 0;
   const prev = totals[metric].prev;
   const change = prev !== null && prev !== 0 ? (total - prev) / Math.abs(prev) : null;
   const avg = days.length ? total / days.length : 0;
@@ -90,13 +91,13 @@ export function HeroChart({ days, label, totals, goal }: Props) {
   const summary = `${TABS[metric].name} per day, ${label}: total ${fmt(metric, total)}, daily average ${fmt(metric, avg)}, best day ${fmt(metric, peak)}.`;
 
   return (
-    <section className="surface-hero relative overflow-hidden h-full rounded-[22px] border shadow-card" aria-label="Revenue and leads">
+    <section className="relative bg-surface overflow-hidden h-full rounded-2xl border shadow-card" aria-label="Revenue and leads">
       <div className="flex flex-wrap items-start justify-between gap-4 px-5 pt-5 md:px-7 md:pt-6">
         <div className="min-w-0">
           <div role="tablist" aria-label="Chart metric" className="inline-flex rounded-full border bg-surface/80 p-1 text-[13px] shadow-card backdrop-blur">
-            {(Object.keys(TABS) as Metric[]).map((m) => (
+            {(Object.keys(TABS) as Metric[]).filter((m) => m !== "collected" || totals[m].now !== null).map((m) => (
               <button key={m} role="tab" aria-selected={metric === m} onClick={() => { setMetric(m); setHover(null); }}
-                className={cn("rounded-full px-3.5 py-1.5 font-medium transition-colors", metric === m ? "bg-foreground text-background" : "text-muted hover:text-foreground")}>
+                className={cn("rounded-full px-3.5 py-1.5 font-medium transition-colors", metric === m ? "bg-primary-soft text-primary" : "text-muted hover:text-foreground")}>
                 {TABS[m].tab}
               </button>
             ))}

@@ -21,12 +21,12 @@ export function RangePicker({ current, presets, base = "/dashboard" }: { current
           <Link key={k} href={`${base}${base.includes("?") ? "&" : "?"}range=${k}`} title={l} aria-label={l} aria-current={current === k && !custom ? "true" : undefined}
             onClick={() => setCustom(false)}
             className={cn("shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors",
-              current === k && !custom ? "bg-primary text-white shadow-[0_2px_8px_-2px_rgb(37_99_255/.6)]" : "text-muted hover:text-foreground")}>
+              current === k && !custom ? "bg-primary text-primary-foreground" : "text-muted hover:text-foreground")}>
             {SHORT[k] ?? l}
           </Link>
         ))}
         <button onClick={() => setCustom((c) => !c)} aria-pressed={custom} aria-label="Custom range"
-          className={cn("shrink-0 rounded-full px-2.5 py-1.5 transition-colors", custom ? "bg-primary text-white" : "text-muted hover:text-foreground")}>
+          className={cn("shrink-0 rounded-full px-2.5 py-1.5 transition-colors", custom ? "bg-primary text-primary-foreground" : "text-muted hover:text-foreground")}>
           <CalendarRange className="size-4" />
         </button>
       </div>

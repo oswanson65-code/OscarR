@@ -20,13 +20,11 @@ export default async function LoginPage() {
 
   return (
     <div className="relative grid min-h-screen place-items-center overflow-hidden bg-background px-4 py-10">
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_15%_0%,color-mix(in_srgb,var(--sky)_22%,transparent),transparent_70%),radial-gradient(50%_45%_at_100%_100%,color-mix(in_srgb,var(--primary)_18%,transparent),transparent_70%)]" />
-      <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[.35] [background-image:linear-gradient(var(--border)_1px,transparent_1px),linear-gradient(90deg,var(--border)_1px,transparent_1px)] [background-size:44px_44px] [mask-image:radial-gradient(70%_60%_at_50%_40%,black,transparent)]" />
       <div className="relative w-full max-w-[400px]">
         <div className="mb-8 flex justify-center [--wm-bg:var(--background)]">
           <Logo size="lg" />
         </div>
-        <div className="rounded-[22px] border bg-surface p-6 shadow-pop sm:p-7">
+        <div className="rounded-2xl border bg-surface p-6 shadow-card sm:p-7">
           <h1 className="text-[22px] font-semibold tracking-[-0.03em]">Welcome back</h1>
           <p className="mb-5 mt-1 text-[13.5px] text-muted">Sign in to your account. Accounts are created by invitation from an owner.</p>
           {dev ? (

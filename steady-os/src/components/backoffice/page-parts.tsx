@@ -22,7 +22,7 @@ export function Pills({ base, param, current, options, extra = "" }: { base: str
     <nav aria-label="Filter" className="no-scrollbar -mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 md:mx-0 md:px-0">
       {Object.entries(options).map(([k, l]) => (
         <Link key={k} href={`${base}?${param}=${k}${extra}`} aria-current={k === current ? "page" : undefined}
-          className={cn("whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[13px] font-medium", k === current ? "border-primary bg-primary text-white" : "bg-surface text-muted hover:text-foreground")}>{l}</Link>
+          className={cn("whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[13px] font-medium", k === current ? "border-primary bg-primary text-primary-foreground" : "bg-surface text-muted hover:text-foreground")}>{l}</Link>
       ))}
     </nav>
   );

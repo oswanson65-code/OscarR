@@ -8,7 +8,7 @@ import { nextNumber } from "@/lib/backoffice/flow";
 import { newChecklist } from "@/lib/backoffice/types";
 import { loadCompany } from "@/lib/company/load";
 import { flyraFor, FlyraError, type FlyraClient } from "@/lib/flyra/client";
-import { dollars, estimateStatus, jobKind, jobStatus, person, rawId, stageName, text, time, type Who } from "@/lib/flyra/map";
+import { dollars, estimateStatus, invoiceMoney, invoiceState, jobKind, jobStatus, person, rawId, stageName, text, time, UnknownForm, type Who } from "@/lib/flyra/map";
 import { guessSteadyStage, normalizePhone, STEADY_STAGES } from "@/lib/ghl/mappers";
 import { logActivity } from "@/lib/integrations/status";
 import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
@@ -18,18 +18,25 @@ type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 type Loc = { id: string; organization_id: string; timezone: string };
 type Page = { data?: Any; total?: number };
 
-export const PARTS = ["employees", "customers", "leads", "jobs", "estimates", "conversations"] as const;
+export const PARTS = ["employees", "customers", "leads", "jobs", "estimates", "invoices", "conversations"] as const;
 export type Part = (typeof PARTS)[number];
-export const PART_NAMES: Record<Part, string> = { employees: "Team", customers: "Customers", leads: "Leads", jobs: "Jobs", estimates: "Estimates", conversations: "Text conversations" };
-const SIZE = 200, PAGES_PER_RUN = 5;
+export const PART_NAMES: Record<Part, string> = { employees: "Team", customers: "Customers", leads: "Leads", jobs: "Jobs", estimates: "Estimates", invoices: "Invoices", conversations: "Text conversations" };
+/** Flyra gives invoices 50 at a time and the other lists 200. */
+const size = (part: Part) => (part === "invoices" ? 50 : 200);
+const PAGES_PER_RUN = 5;
 
 /** Carried from step to step of one refresh. */
 export type Progress = { part: Part; offset: number; startedAt: string; calls: number; ok: Part[]; since: string | null };
 
+/** Invoices have no plain list address, only the "list invoices" action. */
+const listPart = (c: FlyraClient, part: Exclude<Part, "conversations">, limit: number, offset: number, live = false) => part === "invoices"
+  ? c.request<Page>("POST", "/actions/flyra_list_invoices", { body: { limit, offset }, live })
+  : c.request<Page>("GET", `/${part}`, { query: { limit, offset }, live });
+
 /** Lists come as `data: [...]`, or for texts as `data: { items | messages: [...] }`. Anything else is a problem worth stopping for. */
 function rows(p: Page): Any[] {
-  const list = Array.isArray(p?.data) ? p.data : p?.data?.items ?? p?.data?.messages;
-  if (!Array.isArray(list)) throw new Error("Flyra sent a list in a form this app doesn't know.");
+  const list = Array.isArray(p?.data) ? p.data : p?.data?.items ?? p?.data?.messages ?? p?.data?.invoices;
+  if (!Array.isArray(list)) throw new UnknownForm("Flyra sent a list in a form this app doesn't know.");
   return list.filter((r) => r?.id);
 }
 
@@ -38,7 +45,7 @@ export async function testKey(client: FlyraClient): Promise<{ ok: Part[]; error:
   const ok: Part[] = [];
   let error: string | null = null;
   for (const part of PARTS) {
-    try { await client.request("GET", `/${part}`, { query: { limit: 1 }, live: true }); ok.push(part); }
+    try { await (part === "conversations" ? client.request("GET", "/conversations", { query: { limit: 1 }, live: true }) : listPart(client, part, 1, 0, true)); ok.push(part); }
     catch (e) {
       if (!(e instanceof FlyraError)) throw e;
       error = e.message;
@@ -67,16 +74,17 @@ export async function runSync(locationId: string, p: Progress) {
   const [run] = await withSystem((tx) => tx<{ id: number }[]>`insert into sync_runs (connection_id, kind, entity) values (${connectionId}, 'refresh', ${PART_NAMES[p.part]}) returning id`);
   let more: number | null = null, count = 0, problem: string | null = null;
   try {
-    const r = p.part === "conversations" ? { n: await conversations(client, l, p.since), next: null } : await pages(client, l, p.part, p.offset, started);
-    count = r.n; more = r.next;
+    const r = p.part === "conversations" ? { n: await conversations(client, l, p.since), next: null, note: null } : await pages(client, l, p.part, p.offset, started);
+    count = r.n; more = r.next; problem = r.note;
     if (more === null) done.push(p.part);
   } catch (e) {
     // One area the key may not read must not stop the others.
-    if (!(e instanceof FlyraError) || e.status !== 403) {
+    // Nor may invoices, whose exact form Flyra doesn't publish.
+    if (!(e instanceof FlyraError && e.status === 403) && !(p.part === "invoices" && (e instanceof UnknownForm || (e instanceof FlyraError && !e.retryable && e.status !== 401)))) {
       await finish(run.id, count, e instanceof Error ? e.message : String(e));
       throw e;
     }
-    problem = e.message;
+    problem = (e as Error).message;
   }
   await finish(run.id, count, problem);
   const calls = p.calls + client.calls;
@@ -100,26 +108,29 @@ export async function syncFailed(locationId: string, message: string) {
   if (c) await logActivity(c.id, "error", message);
 }
 
-async function pages(client: FlyraClient, l: Loc, part: Exclude<Part, "conversations">, from: number, started: Date) {
+async function pages(client: FlyraClient, l: Loc, part: Exclude<Part, "conversations">, from: number, started: Date): Promise<{ n: number; next: number | null; note: string | null }> {
   let offset = from, n = 0;
   for (let i = 0; i < PAGES_PER_RUN; i++) {
     const fetched = new Date();
-    const res = await client.request<Page>("GET", `/${part}`, { query: { limit: SIZE, offset } });
+    const res = await listPart(client, part, size(part), offset);
     const list = rows(res);
+    if (part === "invoices") list.forEach(invoiceMoney); // all readable, or none is stored
     await withSystem(async (tx) => {
       await lock(tx, l.id);
       const ctx = { tx, l, fetched, template: part === "jobs" ? (await loadCompany(tx, l.id)).template : null };
       for (const r of list) if (await STORE[part](ctx, r)) n++;
       if (part === "jobs" && list.length) await tx`update work_orders set flyra_seen_at = ${fetched} where location_id = ${l.id} and flyra_id = any(${list.map((r) => String(r.id))})`;
+      if (part === "invoices" && list.length) await tx`update invoices set flyra_seen_at = ${fetched} where location_id = ${l.id} and flyra_id = any(${list.map((r) => rawId(r.id)!)})`;
     });
     offset += list.length;
-    const last = list.length === 0 || (typeof res.total === "number" ? offset >= res.total : list.length < SIZE);
+    const last = list.length === 0 || (typeof res.total === "number" ? offset >= res.total : list.length < size(part));
     if (last) {
       if (part === "jobs") n += await goneJobs(client, l, started);
-      return { n, next: null };
+      if (part === "invoices") { n += await goneInvoices(l, started); return { n, next: null, note: await checkOwed(client, l) }; }
+      return { n, next: null, note: null };
     }
   }
-  return { n, next: offset };
+  return { n, next: offset, note: null };
 }
 
 /** One writer per location, so two refreshes can't both add the same person. */
@@ -201,7 +212,40 @@ const STORE: Record<Exclude<Part, "conversations">, (c: Ctx, r: Any) => Promise<
     return (await tx`update estimates set title = ${title}, total = ${total}, status = ${status}, expires_on = ${day}, contact_id = coalesce(${contact?.id ?? null}, contact_id)
       where id = ${old.id} and (title, total, status, expires_on, contact_id) is distinct from (${title}, ${total}::numeric, ${status}, ${day}::date, coalesce(${contact?.id ?? null}::uuid, contact_id)) returning id`).length > 0;
   },
+  async invoices({ tx, l, fetched }, r) {
+    const id = rawId(r.id)!, m = invoiceMoney(r), title = text(r.subject ?? r.title, 160) ?? "Invoice";
+    // Flyra: an invoice whose job was cancelled is not owed.
+    const status = invoiceState(r.status) === "sent" && /^cancell?ed$/.test(String(r.job_status)) ? "void" : invoiceState(r.status);
+    const due = text(r.due_date, 40)?.slice(0, 10) ?? null, day = due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null;
+    const sent = time(r.sent_at, l.timezone), paid = time(r.paid_at, l.timezone);
+    const [contact] = r.customer_id ? await tx<{ id: string }[]>`select id from contacts where location_id = ${l.id} and flyra_customer_id = ${rawId(r.customer_id)}` : [];
+    const [work] = r.job_id ? await tx<{ id: string }[]>`select id from work_orders where location_id = ${l.id} and flyra_id = ${rawId(r.job_id)}` : [];
+    const c = contact?.id ?? null, w = work?.id ?? null;
+    const [old] = await tx<{ id: string; stale: boolean }[]>`select id, coalesce(flyra_pushed_at > ${fetched}, false) as stale from invoices where location_id = ${l.id} and flyra_id = ${id}`;
+    if (old?.stale) return false;
+    if (!old) {
+      await tx`insert into invoices (location_id, number, flyra_id, contact_id, work_order_id, title, lines, total, amount_paid, status, due_on, sent_at, paid_at, created_at)
+        values (${l.id}, ${await nextNumber(tx, l.id, "invoice")}, ${id}, ${c}, ${w}, ${title}, '[]', ${m.total}, ${m.paid}, ${status}, ${day}, ${sent}, ${paid}, ${time(r.created_at, l.timezone) ?? new Date()})`;
+      return true;
+    }
+    return (await tx`update invoices set title = ${title}, total = ${m.total}, amount_paid = ${m.paid}, status = ${status}, due_on = ${day}, sent_at = ${sent}, paid_at = coalesce(${paid}, paid_at), contact_id = coalesce(${c}, contact_id), work_order_id = coalesce(${w}, work_order_id)
+      where id = ${old.id} and (title, total, amount_paid, status, due_on, sent_at, contact_id, work_order_id) is distinct from (${title}, ${m.total}::numeric, ${m.paid}::numeric, ${status}, ${day}::date, ${sent}::timestamptz, coalesce(${c}::uuid, contact_id), coalesce(${w}::uuid, work_order_id)) returning id`).length > 0;
+  },
 };
+
+/** Invoices that dropped out of a list that was read to its end. Should one come back, the next refresh restores it. */
+const goneInvoices = (l: Loc, started: Date) => withSystem(async (tx) => (await tx`update invoices set status = 'void' where location_id = ${l.id} and flyra_id is not null and status <> 'void' and flyra_seen_at < ${started}
+  and exists (select 1 from invoices x where x.location_id = ${l.id} and x.flyra_seen_at >= ${started}) returning id`).length);
+
+/** Flyra gives its own total of what is owed. If ours differs, that is said on the Flyra card instead of passing for the truth. */
+async function checkOwed(client: FlyraClient, l: Loc): Promise<string | null> {
+  const r = await client.request<Page>("POST", "/actions/flyra_list_invoices", { body: { status: "unpaid", limit: 1, offset: 0 } });
+  const theirs = r.data?.outstanding?.total_cents;
+  if (typeof theirs !== "number") return null;
+  const [{ cents }] = await withSystem((tx) => tx<{ cents: number }[]>`select coalesce(sum(round((total - amount_paid) * 100)), 0)::float as cents from invoices where location_id = ${l.id} and flyra_id is not null and status = 'sent'`);
+  const usd = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+  return cents === theirs ? null : `Flyra counts ${usd(theirs)} as owed and this app counts ${usd(cents)}. Invoices for cancelled jobs are left out here. If that doesn't explain it, go by Flyra.`;
+}
 
 type Ids = { customer?: string; lead?: string };
 type About = { created: Date | null; lifecycle: "lead" | "customer"; source: string; contacted?: Date | null };

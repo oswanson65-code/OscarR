@@ -69,7 +69,7 @@ describe("companies stay apart", () => {
   /** One row for the roofer in every table that belongs to a location or a company, made from the schema, so a new table is covered by itself. */
   const special: Record<string, Record<string, unknown>> = {
     meta_pages: { page_id: "1234567" }, marketing_spend: { month: "2026-12-01" }, invitations: { email: "someone@test.local" }, audit_log: { actor_kind: "user" },
-    estimates: { options: [], public_token: "estimate-token" }, invoices: { lines: [] }, notifications: {}, locations: {}, memberships: {}, channel_settings: {}, custom_fields: {},
+    estimates: { options: [], public_token: "estimate-token" }, invoices: { lines: [], public_token: "invoice-token", due_on: "2026-12-30" }, notifications: {}, locations: {}, memberships: {}, channel_settings: {}, custom_fields: {},
   };
   const HAS_ROW = new Set(["memberships", "channel_settings"]);
   let tables: string[] = [];

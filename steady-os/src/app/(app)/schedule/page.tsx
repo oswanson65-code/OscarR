@@ -34,7 +34,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
   });
   const days = Array.from({ length: 7 }, (_, i) => addDays(d.monday, i));
   const q = (w: number) => `/schedule?w=${w}${who ? `&who=${encodeURIComponent(who)}` : ""}`;
-  const canEdit = ctx.permissions.has("jobs.edit");
+  const canEdit = ctx.permissions.has("jobs.book");
   const time = (x: Date) => inTz(x, tz, { hour: "numeric", minute: "2-digit" });
   const clashes = d.items.filter((i) => i.clash).length;
   return (

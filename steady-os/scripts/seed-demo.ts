@@ -113,7 +113,7 @@ async function seedBackOffice(loc: string, now: number) {
     // One small service call this afternoon and one old unpaid bill, so every list has something in it.
     const [x] = await tx<{ id: string }[]>`select id from contacts where location_id = ${loc} and lifecycle = 'customer' order by created_at limit 1`;
     await tx`insert into work_orders (location_id, number, contact_id, kind, title, status, starts_at, ends_at, assigned_ghl_user_id, checklist, lines, tax_rate, total)
-      values (${loc}, ${await nextNumber(tx, loc, "job")}, ${x.id}, 'service', 'Filter change', 'scheduled', ${at(0, 16)}, ${at(0, 17)}, ${REPS[1].id}, ${tx.json(newChecklist("service", "water_treatment"))}, ${tx.json([line(4)])}, ${TAX}, 129)`;
+      values (${loc}, ${await nextNumber(tx, loc, "job")}, ${x.id}, 'service', 'Filter change', 'scheduled', ${at(0, 16)}, ${at(0, 17)}, ${REPS[2].id}, ${tx.json(newChecklist("service", "water_treatment"))}, ${tx.json([line(4)])}, ${TAX}, 129)`;
     const old = await insertInvoice(tx, { locationId: loc, contactId: x.id, kind: "other", title: "Salt delivery", lines: [line(5, 6)], taxRate: TAX, dueOn: new Date(now - 41 * DAY).toISOString().slice(0, 10), actor: null });
     await tx`update invoices set status = 'sent', sent_at = ${new Date(now - 48 * DAY)} where id = ${old}`;
     await tx`delete from notifications where location_id = ${loc}`;
@@ -146,9 +146,10 @@ async function main() {
       await tx`update profiles set default_location_id = ${loc.id} where id = ${u.id}`;
       if (role === "owner") await tx`insert into platform_admins (profile_id) values (${u.id}) on conflict do nothing`;
     }
+    const [techUser] = await tx<{ id: string }[]>`select id from profiles where email = 'technician@demo.steady.test'`;
     const [salesUser] = await tx<{ id: string }[]>`select id from profiles where email = 'sales-rep@demo.steady.test'`;
     for (const [i, r] of REPS.entries()) {
-      await tx`insert into ghl_users (location_id, ghl_id, name, profile_id) values (${loc.id}, ${r.id}, ${r.name}, ${i === 0 ? salesUser.id : null})`;
+      await tx`insert into ghl_users (location_id, ghl_id, name, profile_id) values (${loc.id}, ${r.id}, ${r.name}, ${i === 0 ? salesUser.id : i === 2 ? techUser.id : null})`;
     }
 
     const [pl] = await tx<{ id: string }[]>`insert into pipelines (location_id, ghl_id, name, is_default) values (${loc.id}, 'demo_pipeline', 'Residential sales (demo)', true) returning id`;

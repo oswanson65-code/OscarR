@@ -8,7 +8,7 @@ import { displayName, money, relative, requestNow } from "@/lib/server/format";
 import { TASK_GROUPS, TASK_KINDS, type TaskGroup, type TaskKind } from "@/lib/actions/scoring";
 import { ActionFilters, RefreshActionsButton, TaskButtons } from "./client";
 
-export const metadata = { title: "Today" };
+export const metadata = { title: "To do" };
 
 type Row = {
   id: string; kind: string; title: string; recommended_action: string; priority_score: number; priority_reasons: string[];
@@ -59,7 +59,7 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
     <div>
       <AutoRefresh seconds={60} />
       <PageHeader
-        title="Today"
+        title="To do"
         description={
           status === "open"
             ? all.length === 0 ? "You are all caught up." : `${all.length} thing${all.length === 1 ? "" : "s"} to do${urgent ? `, ${urgent} urgent` : ""}. Start at the top.`

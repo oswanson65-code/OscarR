@@ -39,7 +39,7 @@ export function CommandPalette({ open, onOpenChange, nav }: { open: boolean; onO
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[#060a13]/45 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/25" />
         <Dialog.Content className="fixed left-1/2 top-[12vh] z-50 w-[92vw] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl border bg-surface shadow-pop">
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <Command shouldFilter={false} label="Command palette">

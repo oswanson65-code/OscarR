@@ -64,7 +64,7 @@ export default async function SourcesPage({ searchParams }: { searchParams: Prom
           <nav aria-label="Group by" className="flex rounded-full border p-0.5 text-[12.5px] font-medium">
             {[["", "Source"], ["campaign", "Campaign"]].map(([k, l]) => (
               <Link key={k} href={link(k)} aria-current={(k === "campaign") === byCampaign ? "true" : undefined}
-                className={cn("rounded-full px-3 py-1", (k === "campaign") === byCampaign ? "bg-primary text-white" : "text-muted hover:text-foreground")}>{l}</Link>
+                className={cn("rounded-full px-3 py-1", (k === "campaign") === byCampaign ? "bg-primary text-primary-foreground" : "text-muted hover:text-foreground")}>{l}</Link>
             ))}
           </nav>
         </CardHeader>
@@ -113,7 +113,7 @@ export default async function SourcesPage({ searchParams }: { searchParams: Prom
         )}
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr] [&>*]:min-w-0">
         <Card>
           <CardHeader><CardTitle>Ad spend</CardTitle></CardHeader>
           <CardBody>

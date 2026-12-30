@@ -80,9 +80,10 @@ export const COMPUTE: Record<string, (tx: Tx, loc: string, r: Range) => Promise<
     return x.v;
   },
   // Nothing until the first invoice or plan exists, so an unused feature never reads as a real zero.
+  // Payments made in Flyra aren't stored here, so a location billed there has no figure rather than one that is too low.
   async collected_revenue(tx, loc, r) {
     const [x] = await tx<Any[]>`select (select coalesce(sum(amount), 0) from payments where location_id = ${loc} and received_at >= ${r.from} and received_at < ${r.to})::float as v,
-      exists (select 1 from invoices where location_id = ${loc}) as used`;
+      exists (select 1 from invoices where location_id = ${loc}) and not exists (select 1 from invoices where location_id = ${loc} and flyra_id is not null) as used`;
     return x.used ? x.v : null;
   },
   async outstanding_revenue(tx, loc) {
@@ -174,9 +175,9 @@ export const DRILL: Record<string, (tx: Tx, loc: string, r: Range) => Promise<Dr
     return rows.map((x) => ({ id: x.id, label: x.full_name ?? `Invoice #${x.number}`, detail: `$${Number(x.amount).toLocaleString("en-US")} by ${x.method} on invoice #${x.number}`, at: x.at, href: `/invoices/${x.invoice_id}` }));
   },
   async outstanding_revenue(tx, loc) {
-    const rows = await tx<Any[]>`select i.id, i.number, i.total - i.amount_paid as owed, i.due_on::text as due, i.sent_at as at, c.full_name from invoices i left join contacts c on c.id = i.contact_id
+    const rows = await tx<Any[]>`select i.id, i.number, i.total - i.amount_paid as owed, i.due_on::text as due, i.flyra_id is not null as flyra, i.title, i.sent_at as at, c.full_name from invoices i left join contacts c on c.id = i.contact_id
       where i.location_id = ${loc} and i.status = 'sent' and i.total > i.amount_paid order by i.due_on limit 500`;
-    return rows.map((x) => ({ id: x.id, label: x.full_name ?? `Invoice #${x.number}`, detail: `$${Number(x.owed).toLocaleString("en-US")} due ${x.due} on invoice #${x.number}`, at: x.at, href: `/invoices/${x.id}` }));
+    return rows.map((x) => ({ id: x.id, label: x.full_name ?? `Invoice #${x.number}`, detail: `$${Number(x.owed).toLocaleString("en-US")}${x.due ? ` due ${x.due}` : ""} on ${x.flyra ? x.title : `invoice #${x.number}`}`, at: x.at, href: `/invoices/${x.id}` }));
   },
   async mrr(tx, loc) {
     const rows = await tx<Any[]>`select p.id, p.name, p.price, p.bill_every_months as every, p.created_at as at, c.full_name from service_plans p left join contacts c on c.id = p.contact_id

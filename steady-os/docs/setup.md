@@ -112,7 +112,9 @@ in `integration_secrets`. Code is in `src/lib/flyra/`.
 - **No doubles:** people are matched by phone or email. GoHighLevel's copy of a person or deal wins over Flyra's. Reminders,
   review requests, estimate follow-ups and invoices for records that came from Flyra are left to Flyra.
 - A text to someone who last wrote to the Flyra number goes out from that number. New conversations follow Settings > Booking and messages.
-- Not covered yet: invoices, payments, estimate items, and making estimates in Flyra from here.
+- Invoices come in read-only, apart from **Record payment**, which saves the payment on the Flyra invoice (needs Invoices write on the key). Flyra doesn't publish the form of an invoice row, so amounts are read only from fields named in cents, and the total owed is compared with Flyra's own; a difference is shown on the Flyra card.
+- An invoice without a due date in Flyra is never called overdue. One whose job was cancelled isn't counted as owed.
+- Not covered yet: the list of payments (so "Collected" shows a dash when a location is billed in Flyra), invoice and estimate items, and making or sending estimates and invoices in Flyra from here.
 - The tests run against a stand-in built from Flyra's published API description, not a real account.
 
 ## 5. Steady AI
@@ -191,3 +193,12 @@ run once a day (reconcile, a safety sweep, and a 13:05 UTC run that sends messag
 
 - `GET /api/health` reports database connectivity and configuration (no secrets).
 - Integrations shows the GoHighLevel connection status, last sync, recent activity and sync runs.
+
+## Home screens and who sees what
+
+`/` is each person's home, built from their role in `src/lib/home/`. `/next` shows one to-do at a time with everything needed to
+finish it. The menu lists the pages a role uses daily, with the rest under More pages (`HOMES` in `src/lib/home/kinds.ts`).
+
+Technicians see only the jobs they are on (assigned or crew), those customers and their own to-dos. The database enforces it
+through `my_job_ids()` and `my_customer_ids()`. A sign-in is matched to the team list by account or by the same email. A technician
+with no match sees no jobs, and the owner's home says so. Creating, changing and cancelling jobs needs `jobs.book`.

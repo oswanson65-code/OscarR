@@ -6,7 +6,7 @@ import { formData } from "@/lib/backoffice/queries";
 
 export const metadata = { title: "New job" };
 export default async function NewJob({ searchParams }: { searchParams: Promise<{ contact?: string; date?: string }> }) {
-  const ctx = await requirePage("jobs.edit");
+  const ctx = await requirePage("jobs.book");
   const sp = await searchParams;
   const d = await withUser(ctx.userId, (tx) => formData(tx, ctx.location.id, sp.contact));
   return <div className="mx-auto max-w-4xl"><PageHeader title="New job" description="Put an install, service visit or delivery on the schedule." />

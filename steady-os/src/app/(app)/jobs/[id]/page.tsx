@@ -36,10 +36,11 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   if (!d) notFound();
   const { j, inv, f } = d;
   const canEdit = ctx.permissions.has("jobs.edit");
+  const canBook = ctx.permissions.has("jobs.book");
   const seesMoney = ctx.permissions.has("billing.view");
   const editsMoney = ctx.permissions.has("billing.edit");
   const open = j.status !== "completed" && j.status !== "cancelled";
-  if ((await searchParams).edit && canEdit && open) {
+  if ((await searchParams).edit && canBook && open) {
     return <div className="mx-auto max-w-4xl"><PageHeader title={`Edit job #${j.number}`} />
       <JobForm contact={f.contact} items={f.items} people={f.people} taxRate={j.tax} showPrices={editsMoney}
         flyra={f.flyra} value={{ id: j.id, kind: j.kind, title: j.title, date: j.date ?? "", time: j.time ?? "", hours: j.hours ?? 2, assignee: j.assigned_ghl_user_id, address: j.address ?? "", mustRead: j.must_read, notes: j.notes, lines: editsMoney ? j.lines : [], discount: editsMoney ? j.discount : 0 }} /></div>;
@@ -50,8 +51,8 @@ export default async function JobPage({ params, searchParams }: { params: Promis
       <PageHeader title={j.title} description={`Job #${j.number} · ${JOB_KINDS[j.kind]}`} actions={<Badge tone={JOB_STATUS[j.status].tone}>{JOB_STATUS[j.status].label}</Badge>} />
       {j.must_read && <div role="note" className="mb-4 flex items-start gap-2.5 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-[14px]"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" /><span><strong>Read first:</strong> {j.must_read}</span></div>}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {canEdit && <JobButtons id={j.id} status={j.status} scheduled={!!j.starts_at} />}
-        {canEdit && open && <Button asChild variant="secondary"><Link href={`/jobs/${j.id}?edit=1`}>{j.starts_at ? "Edit" : "Set a time"}</Link></Button>}
+        {canEdit && <JobButtons id={j.id} status={j.status} scheduled={!!j.starts_at} canCancel={canBook} />}
+        {canBook && open && <Button asChild variant="secondary"><Link href={`/jobs/${j.id}?edit=1`}>{j.starts_at ? "Edit" : "Set a time"}</Link></Button>}
         {inv && seesMoney && <Button asChild variant="secondary"><Link href={`/invoices/${inv.id}`}>Invoice #{inv.number}</Link></Button>}
         {!inv && !j.flyra_id && j.status !== "cancelled" && j.total > 0 && ctx.permissions.has("billing.edit") && <MakeInvoiceButton jobId={j.id} />}
       </div>

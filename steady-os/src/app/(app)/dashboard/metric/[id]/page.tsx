@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePage } from "@/lib/auth/context";
 import { withUser } from "@/lib/db";
-import { METRIC_BY_ID, formatMetric } from "@/lib/metrics/definitions";
+import { METRIC_BY_ID, formatMetric, readable } from "@/lib/metrics/definitions";
 import { COMPUTE, DRILL, previousRange } from "@/lib/metrics/registry";
 import { Card, CardBody, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/basic";
 import { inTz, requestNow } from "@/lib/server/format";
@@ -12,7 +12,7 @@ export default async function MetricPage({ params, searchParams }: { params: Pro
   const { id } = await params;
   const sp = await searchParams;
   const def = METRIC_BY_ID[id];
-  if (!def || def.status !== "live") notFound();
+  if (!def || def.status !== "live" || !readable(id, ctx.permissions)) notFound();
   const now = requestNow();
   const from = new Date(sp.from ?? now - 30 * 86400_000);
   const to = new Date(sp.to ?? now);
@@ -27,7 +27,7 @@ export default async function MetricPage({ params, searchParams }: { params: Pro
 
   return (
     <div className="space-y-4">
-      <Link href="/dashboard" className="text-[13px] text-primary hover:underline">← Executive dashboard</Link>
+      <Link href="/reports" className="text-[13px] text-primary hover:underline">← Reports</Link>
       <PageHeader title={def.label} description={def.snapshot ? "Current value" : sp.label ?? `${from.toLocaleDateString()} to ${to.toLocaleDateString()}`} />
       <div className="grid gap-3 md:grid-cols-3">
         <Card><CardBody><div className="text-[12px] text-muted">Value</div><div className="tabular text-2xl font-semibold">{formatMetric(value, def.format)}</div>
