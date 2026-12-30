@@ -9,6 +9,7 @@ import { z } from "zod";
 import { requireAction, AuthzError } from "@/lib/auth/context";
 import { withSystem, withUser } from "@/lib/db";
 import { enqueue, enqueueRecompute } from "@/lib/jobs/queue";
+import { queueDeal, queueLead } from "@/lib/flyra/push";
 import { ensureConversation } from "@/lib/ghl/store";
 import { connected } from "@/lib/own/contacts";
 import { ownsPipeline } from "@/lib/own/pipeline";
@@ -65,6 +66,7 @@ export async function createLead(_: ActionResult | null, form: FormData): Promis
     });
     if ("dupe" in id) return { ok: false, error: "A contact with that phone or email already exists. Open it from search instead." };
     if (push) await enqueue("ghl.push.contact", { contactId: id.id }, { locationId: ctx.location.id, idempotencyKey: `push.contact:${id.id}` });
+    if (!ctx.location.isDemo) await withSystem((tx) => queueLead(tx, ctx.location.id, id.id));
     await enqueueRecompute(ctx.location.id);
     revalidatePath("/leads");
     return { ok: true, message: "Lead created" + (ctx.location.isDemo ? " (demo location, not sent to GoHighLevel)" : push ? " and queued for GoHighLevel" : "") };
@@ -227,7 +229,7 @@ export async function moveOpportunity(opportunityId: string, stageId: string): P
       const status = s.steady_stage === "closed_won" ? "won" : s.steady_stage === "closed_lost" ? "lost" : "open";
       await tx`update opportunities set stage_id = ${to}, pipeline_id = ${s.pipeline_id}, status = ${status}, stage_entered_at = now(),
         won_at = case when ${status} = 'won' then coalesce(won_at, now()) else null end,
-        lost_reason = case when ${status} = 'lost' then lost_reason end, sync_state = ${ghl ? "pending_push" : "local_only"} where id = ${id}`;
+        lost_reason = case when ${status} = 'lost' then lost_reason end, sync_state = case when ${ghl} or flyra_id is not null then 'pending_push' else 'local_only' end where id = ${id}`;
       await tx`insert into opportunity_stage_history (opportunity_id, location_id, from_stage_id, to_stage_id, from_status, to_status, changed_by, source)
         values (${id}, ${o.location_id}, ${o.stage_id}, ${to}, ${o.status}, ${status}, ${ctx.userId}, 'steady_os')`;
       await tx`select write_audit(${o.location_id}, 'opportunity.move', 'opportunity', ${id}, ${tx.json({ stageId: o.stage_id, status: o.status })}, ${tx.json({ stageId: to, status })}, ${await ip()})`;
@@ -236,7 +238,10 @@ export async function moveOpportunity(opportunityId: string, stageId: string): P
     if (out.changed && out.ghl) {
       await enqueue("ghl.push.opportunity", { opportunityId: id }, { locationId: ctx.location.id });
     }
-    if (out.changed) await enqueueRecompute(ctx.location.id);
+    if (out.changed) {
+      await withSystem((tx) => queueDeal(tx, ctx.location.id, id));
+      await enqueueRecompute(ctx.location.id);
+    }
     revalidatePath("/pipeline");
     return { ok: true };
   } catch (e) {
@@ -288,7 +293,7 @@ export async function sendReply(input: z.input<typeof replySchema>): Promise<Act
     const v = replySchema.parse(input);
     if (!ctx.company.features.gohighlevel) {
       const s = await withSystem((tx) => loadChannels(tx, ctx.location.id));
-      if ((v.channel === "sms" ? s.smsVia : s.emailVia) === "gohighlevel") return { ok: false, error: `${v.channel === "sms" ? "Texting" : "Email"} isn't set up for ${ctx.company.name} yet. Nothing was sent. An owner can set it up in Settings, Booking and messages.` };
+      if ((v.channel === "sms" ? s.smsVia : s.emailVia) === "gohighlevel" && !(v.channel === "sms" && (await withSystem((tx) => tx`select 1 from conversations where id = ${v.conversationId} and flyra_id is not null`)).length)) return { ok: false, error: `${v.channel === "sms" ? "Texting" : "Email"} isn't set up for ${ctx.company.name} yet. Nothing was sent. An owner can set it up in Settings, Booking and messages.` };
     }
     const res = await withUser(ctx.userId, async (tx) => {
       const [c] = await tx<{ location_id: string; contact_id: string; dnd: boolean; email: string | null; phone: string | null; revoked: boolean }[]>`

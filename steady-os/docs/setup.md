@@ -99,6 +99,22 @@ real time, plus a nightly reconcile. GoHighLevel stays the source of truth for c
 After the first sync, open **Settings > Pipeline stages** and check the mapping of your GoHighLevel stages to Steady stages, and
 **Settings > Calendars** to mark which calendar is the free water test. Metrics depend on both.
 
+### Flyra
+
+Connected from **Integrations > Flyra** with an API key made at app.flyra.io/developer. The key is tested, then stored encrypted
+in `integration_secrets`. Code is in `src/lib/flyra/`.
+
+- **In:** team, customers, leads, jobs, estimates (totals only) and texts. Flyra has no "changed since" filter for most lists and
+  allows 5,000 calls a day per key, so a refresh rereads the lists every five minutes at most while people use the app, once a
+  day otherwise, and less often when a refresh takes more calls. One area the key can't read never stops the others.
+- **Out:** jobs with a time (create, edit, technician, status), typed-in leads, pipeline moves and texts. Actions with a person
+  waiting go to Flyra first, and nothing is saved here if it refuses. A create or send whose answer is lost is never repeated.
+- **No doubles:** people are matched by phone or email. GoHighLevel's copy of a person or deal wins over Flyra's. Reminders,
+  review requests, estimate follow-ups and invoices for records that came from Flyra are left to Flyra.
+- A text to someone who last wrote to the Flyra number goes out from that number. New conversations follow Settings > Booking and messages.
+- Not covered yet: invoices, payments, estimate items, and making estimates in Flyra from here.
+- The tests run against a stand-in built from Flyra's published API description, not a real account.
+
 ## 5. Steady AI
 
 1. Create an API key at console.anthropic.com > API keys (set a monthly spend limit under Billing while you are there).

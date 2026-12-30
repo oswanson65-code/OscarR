@@ -1,5 +1,6 @@
 import "server-only";
 import { withSystem, type Tx } from "@/lib/db";
+import { queueLead } from "@/lib/flyra/push";
 import { enqueue } from "@/lib/jobs/queue";
 import { readUnsubscribeToken } from "@/lib/own/unsubscribe";
 
@@ -24,6 +25,7 @@ export async function findOrCreateContact(tx: Tx, locationId: string, p: Person)
     select organization_id, id, ${p.firstName ?? null}, ${p.lastName ?? null}, ${p.email ?? null}, ${p.phone}, ${p.address ?? null}, ${p.city ?? null}, ${p.postalCode ?? null}, ${p.source}, ${p.concerns ?? null},
       ${push ? "pending_push" : "local_only"}, now() from locations where id = ${locationId} returning id`;
   if (push) await enqueue("ghl.push.contact", { contactId: c.id }, { locationId, idempotencyKey: `push.contact:${c.id}`, tx });
+  await queueLead(tx, locationId, c.id);
   return { id: c.id, created: true };
 }
 

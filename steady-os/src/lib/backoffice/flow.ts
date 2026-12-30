@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { withSystem, type Tx } from "@/lib/db";
 import { env } from "@/lib/env";
 import { enqueue } from "@/lib/jobs/queue";
+import { queueDeal } from "@/lib/flyra/push";
 import { createDeal, lockDeals, ownsPipeline } from "@/lib/own/pipeline";
 import { loadSettings } from "@/lib/backoffice/settings";
 import { leadOption, newChecklist, roundMoney, totals, type EstimateOption, type Line } from "@/lib/backoffice/types";
@@ -72,6 +73,7 @@ export async function advanceDeal(tx: Tx, locationId: string, contactId: string 
       values (${o.id}, ${locationId}, ${o.stage_id}, ${stage}, ${o.status}, ${won ? "won" : "open"}, 'steady_os')`;
   }
   if (push) await enqueue("ghl.push.opportunity", { opportunityId: o.id }, { locationId, tx });
+  await queueDeal(tx, locationId, o.id);
 }
 
 /** Books the job for an approved estimate. Repeating it returns the job that already exists. */
@@ -118,6 +120,7 @@ export async function invoiceJob(tx: Tx, jobId: string, actor: string | null): P
   if (!j) throw new FlowError("Job not found.");
   const [old] = await tx<{ id: string }[]>`select id from invoices where work_order_id = ${jobId} and status <> 'void'`;
   if (old) return old.id;
+  if (j.flyra_id) throw new FlowError("This job is billed in Flyra.");
   if ((j.lines as Line[]).length === 0 || j.amount === 0) return null; // nothing to charge, e.g. a visit a plan already covers
   const s = await loadSettings(tx, j.location_id);
   const [{ credit }] = await tx<{ credit: number }[]>`select coalesce(sum(total), 0)::float as credit from invoices
@@ -130,7 +133,7 @@ export async function invoiceJob(tx: Tx, jobId: string, actor: string | null): P
 
 /** Finishes a job and, when the location wants it, creates the invoice. */
 export async function completeJob(tx: Tx, jobId: string, actor: string | null): Promise<{ invoiceId: string | null }> {
-  const [j] = await tx<Any[]>`select id, location_id, status, title, number from work_orders where id = ${jobId} for update`;
+  const [j] = await tx<Any[]>`select id, location_id, status, title, number, flyra_id from work_orders where id = ${jobId} for update`;
   if (!j) throw new FlowError("Job not found.");
   if (j.status === "cancelled") throw new FlowError("This job was cancelled.");
   if (j.status !== "completed") {
@@ -138,7 +141,8 @@ export async function completeJob(tx: Tx, jobId: string, actor: string | null): 
     await audit(tx, j.location_id, actor, "job.complete", "work_order", jobId, { number: j.number });
   }
   const s = await loadSettings(tx, j.location_id);
-  const invoiceId = s.autoInvoice ? await invoiceJob(tx, jobId, actor) : null;
+  // A Flyra job is billed in Flyra, so the customer never gets two bills.
+  const invoiceId = s.autoInvoice && !j.flyra_id ? await invoiceJob(tx, jobId, actor) : null;
   if (invoiceId) await notifyTeam(tx, j.location_id, "billing.edit", "invoice", `Invoice ready: ${j.title}`, "The job is finished and its invoice is ready to send.", `/invoices/${invoiceId}`);
   return { invoiceId };
 }

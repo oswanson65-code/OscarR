@@ -1,7 +1,8 @@
 import "server-only";
-import type { Tx } from "@/lib/db";
+import { withSystem, type Tx } from "@/lib/db";
 import { loadSettings } from "@/lib/backoffice/settings";
 import { localToday } from "@/lib/backoffice/flow";
+import { flyraOn } from "@/lib/flyra/client";
 import type { ContactHit } from "@/lib/backoffice/mutations";
 
 export type PriceItem = { id: string; name: string; description: string; category: string; price: number; cost: number | null; taxable: boolean; active: boolean };
@@ -17,5 +18,5 @@ export async function formData(tx: Tx, loc: string, contactId?: string | null) {
   const contact = contactId && /^[0-9a-f-]{36}$/i.test(contactId)
     ? (await tx<ContactHit[]>`select id, coalesce(full_name, email::text, phone, 'Unnamed contact') as name, concat_ws(' · ', phone, city) as detail from contacts where id = ${contactId} and location_id = ${loc}`)[0] ?? null
     : null;
-  return { contact: contact && { ...contact }, items: await priceBook(tx, loc), people: await team(tx, loc), settings: await loadSettings(tx, loc), today: await localToday(tx, loc) };
+  return { contact: contact && { ...contact }, items: await priceBook(tx, loc), people: await team(tx, loc), settings: await loadSettings(tx, loc), today: await localToday(tx, loc), flyra: await withSystem((sys) => flyraOn(sys, loc)) };
 }
