@@ -191,3 +191,12 @@ run once a day (reconcile, a safety sweep, and a 13:05 UTC run that sends messag
 
 - `GET /api/health` reports database connectivity and configuration (no secrets).
 - Integrations shows the GoHighLevel connection status, last sync, recent activity and sync runs.
+
+## Home screens and who sees what
+
+`/` is each person's home, built from their role in `src/lib/home/`. `/next` shows one to-do at a time with everything needed to
+finish it. The menu lists the pages a role uses daily, with the rest under More pages (`HOMES` in `src/lib/home/kinds.ts`).
+
+Technicians see only the jobs they are on (assigned or crew), those customers and their own to-dos. The database enforces it
+through `my_job_ids()` and `my_customer_ids()`. A sign-in is matched to the team list by account or by the same email. A technician
+with no match sees no jobs, and the owner's home says so. Creating, changing and cancelling jobs needs `jobs.book`.

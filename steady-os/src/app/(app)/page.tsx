@@ -106,7 +106,7 @@ async function desk(tx: Tx, ctx: AppContext, today: string, kind: "sales" | "ser
     <>
       <Card className="flex flex-wrap items-center gap-4 p-5 md:p-6">
         <div className="min-w-0 flex-1 basis-64">
-          <h2 className="text-[20px] font-semibold tracking-[-0.02em]">{top ? `${todo.length === 200 ? "200 or more" : todo.length} ${todo.length === 1 ? "person needs" : "people need"} you` : "You're all caught up"}</h2>
+          <h2 className="text-[20px] font-semibold tracking-[-0.02em]">{top ? `${todo.length === 200 ? "200 or more" : todo.length} ${todo.length === 1 ? "thing" : "things"} to do` : "You're all caught up"}</h2>
           <p className="mt-0.5 text-[14px] text-muted">{top ? <>First: {top.title}. {top.recommended_action}</> : "New leads, missed calls and messages show up here as they come in."}</p>
         </div>
         {top ? <Button asChild className="h-12 w-full px-6 text-[15px] sm:w-auto"><Link href={`/next?for=${kind}`}>Start <ArrowRight /></Link></Button> : ctx.permissions.has("leads.edit") && <Button asChild variant="secondary"><Link href="/leads?new=1">Add a lead</Link></Button>}
