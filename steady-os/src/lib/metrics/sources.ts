@@ -37,7 +37,7 @@ export async function leadSources(tx: Tx, locationId: string, r: Range, byCampai
     from (
       select coalesce(nullif(trim(coalesce(la.first_source, c.source)), ''), 'Unknown') as source,
         ${byCampaign ? tx`coalesce(trim(la.first_campaign), '')` : tx`''`} as campaign,
-        (exists (select 1 from appointments a where a.contact_id = c.id and a.status <> 'invalid' and a.kind not in ('installation', 'service')))::int as booked,
+        (c.id in (select booked_contact_ids(${locationId})))::int as booked,
         (select count(*) from opportunities o where o.contact_id = c.id and o.status = 'won') as sold,
         (select coalesce(sum(o.monetary_value), 0) from opportunities o where o.contact_id = c.id and o.status = 'won') as revenue
       from contacts c left join lead_attribution la on la.contact_id = c.id

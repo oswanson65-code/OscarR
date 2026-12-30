@@ -71,3 +71,13 @@ alter policy tasks_select on public.tasks using (
 alter policy tasks_update on public.tasks using (
   public.has_permission(location_id, 'actions.view_team')
   or (public.has_permission(location_id, 'actions.view') and (owner_id = auth.uid() or (owner_id is null and public.has_permission(location_id, 'customers.view_all')))));
+
+-- Who booked a visit, for lead source results. Marketing can't open appointments, and counting them as itself showed a false zero.
+create or replace function public.booked_contact_ids(p_location uuid) returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select distinct a.contact_id from public.appointments a
+  where a.location_id = p_location and a.contact_id is not null and a.status <> 'invalid' and a.kind not in ('installation', 'service')
+    and (auth.uid() is null or public.has_permission(p_location, 'marketing.view') or public.has_permission(p_location, 'dashboard.view') or public.has_permission(p_location, 'jobs.view_all'))
+$$;
+revoke all on function public.booked_contact_ids(uuid) from public, anon;
+grant execute on function public.booked_contact_ids(uuid) to authenticated, service_role;

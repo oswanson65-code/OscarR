@@ -64,6 +64,17 @@ describe("row-level security", () => {
     expect(await withUser(techA, (tx) => tx`update contacts set first_name = 'x' returning id`)).toHaveLength(0);
   });
 
+  it("counts booked visits for marketing, who can't open them, and never for another location", async () => {
+    const marketing = await makeUser("mkt-a@test.local", A.orgId, A.locationId, "marketing_manager");
+    const [c] = await admin<{ id: string }[]>`select id from contacts where location_id = ${A.locationId}`;
+    await admin`insert into appointments (location_id, contact_id, kind, starts_at) values (${A.locationId}, ${c.id}, 'water_test', now())`;
+    const booked = (u: string) => withUser(u, (tx) => tx`select booked_contact_ids(${A.locationId}) as id`);
+    expect(await withUser(marketing, (tx) => tx`select id from appointments`)).toHaveLength(0);
+    expect(await booked(marketing)).toHaveLength(1);
+    expect(await booked(repB)).toHaveLength(0);
+    await admin`delete from appointments where contact_id = ${c.id}`;
+  });
+
   it("never exposes integration secrets, jobs or webhook payloads to any user", async () => {
     for (const u of [owner, managerA, repA]) {
       await expect(withUser(u, (tx) => tx`select * from integration_secrets`)).rejects.toThrow(/permission denied/);
