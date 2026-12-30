@@ -67,6 +67,8 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
     // A feature that is off takes its permissions with it, so its menus, pages and actions are all closed.
     const company = toCompany(org), permissions = permissionsFor(roles);
     for (const f of FEATURE_IDS) if (!company.features[f]) for (const p of FEATURES[f].permissions) permissions.delete(p);
+    // Steady HQ belongs to Steady only. Other companies on the platform don't have it.
+    if (!company.home) for (const p of permissions) if (p.startsWith("hq.")) permissions.delete(p);
 
     const toSummary = (l: (typeof locations)[number]): LocationSummary => ({
       id: l.id, name: l.name, isDemo: l.is_demo, timezone: l.timezone, organizationId: l.organization_id, company: l.company,
