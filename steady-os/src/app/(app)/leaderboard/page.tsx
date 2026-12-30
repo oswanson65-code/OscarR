@@ -54,5 +54,5 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
 }
 
 function Rank({ n }: { n: number }) {
-  return <span className={`tabular grid size-7 shrink-0 place-items-center rounded-full text-[12.5px] font-semibold ${n === 1 ? "bg-primary text-white" : "bg-primary-soft text-primary"}`}>{n}</span>;
+  return <span className={`tabular grid size-7 shrink-0 place-items-center rounded-full text-[12.5px] font-semibold ${n === 1 ? "bg-primary text-primary-foreground" : "bg-primary-soft text-primary"}`}>{n}</span>;
 }

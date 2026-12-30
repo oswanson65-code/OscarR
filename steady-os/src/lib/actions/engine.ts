@@ -222,13 +222,13 @@ export async function recomputeActions(locationId: string, now = new Date()) {
 
     // 12. Invoices nobody has sent, and sent invoices past their due date.
     for (const r of await tx<Any[]>`
-      select i.id as invoice_id, i.number, i.status, i.created_at, i.due_on::text, (i.total - i.amount_paid)::float as balance, ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id
+      select i.id as invoice_id, i.flyra_id is not null as flyra, i.title, i.number, i.status, i.created_at, i.due_on::text, (i.total - i.amount_paid)::float as balance, ct.id, ct.full_name, ct.email, ct.phone, ct.assigned_ghl_user_id
       from invoices i join locations l on l.id = i.location_id left join contacts ct on ct.id = i.contact_id
-      where i.location_id = ${locationId} and (i.status = 'draft' or (i.status = 'sent' and i.due_on < (${now}::timestamptz at time zone l.timezone)::date))`) {
+      where i.location_id = ${locationId} and ((i.status = 'draft' and i.flyra_id is null) or (i.status = 'sent' and i.due_on < (${now}::timestamptz at time zone l.timezone)::date))`) {
       const draft = r.status === "draft";
       c.push({
         kind: draft ? "invoice_to_send" : "invoice_overdue", dedupe: `invoice_${draft ? "send" : "late"}:${r.invoice_id}`,
-        title: draft ? `Send ${name(r)} invoice #${r.number}` : `Collect on invoice #${r.number} from ${name(r)}`,
+        title: draft ? `Send ${name(r)} invoice #${r.number}` : `Collect ${r.flyra ? `on ${r.title}` : `on invoice #${r.number}`} from ${name(r)}`,
         action: draft ? "Check it over and send it to the customer." : "Call about the balance, or record the payment if it already came in.",
         dueAt: draft ? new Date(new Date(r.created_at).getTime() + 24 * 3600_000) : new Date(`${r.due_on}T21:00:00Z`),
         contactId: r.id ?? null, ownerGhlUserId: r.assigned_ghl_user_id, value: r.balance,

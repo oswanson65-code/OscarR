@@ -37,6 +37,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
     if (kind === "tech") return <Tech day={await myDay(tx, ctx.location.id, tz, today, visitKinds(ctx.company).water_test)} today={today} tz={tz} email={ctx.email} />;
     if (kind === "money") return moneyDesk(tx, ctx, today);
     if (kind === "marketing") return marketing(tx, ctx);
+    if (kind === "ops") return ops(tx, ctx, today);
     if (kind === "lead") return lead(tx, ctx, today);
     return desk(tx, ctx, today, kind);
   });
@@ -46,7 +47,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div><h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] md:text-[32px]">{hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"}{first ? `, ${first}` : ""}</h1>
           <p className="mt-0.5 text-[14px] text-muted">{inTz(new Date(requestNow()), tz, { weekday: "long", month: "long", day: "numeric" })}</p></div>
-        {mine.length > 1 && <nav aria-label="Your roles" className="flex flex-wrap gap-1.5">{mine.map((k) => <Link key={k} href={`/?as=${k}`} aria-current={k === kind ? "page" : undefined} className={cn("rounded-full border px-3 py-1.5 text-[13px] font-medium", k === kind ? "border-primary bg-primary text-white" : "bg-surface text-muted hover:text-foreground")}>{HOMES[k].label}</Link>)}</nav>}
+        {mine.length > 1 && <nav aria-label="Your roles" className="flex flex-wrap gap-1.5">{mine.map((k) => <Link key={k} href={`/?as=${k}`} aria-current={k === kind ? "page" : undefined} className={cn("rounded-full border px-3 py-1.5 text-[13px] font-medium", k === kind ? "border-primary bg-primary text-primary-foreground" : "bg-surface text-muted hover:text-foreground")}>{HOMES[k].label}</Link>)}</nav>}
       </div>
       {body}
     </div>
@@ -112,7 +113,7 @@ async function desk(tx: Tx, ctx: AppContext, today: string, kind: "sales" | "ser
         {top ? <Button asChild className="h-12 w-full px-6 text-[15px] sm:w-auto"><Link href={`/next?for=${kind}`}>Start <ArrowRight /></Link></Button> : ctx.permissions.has("leads.edit") && <Button asChild variant="secondary"><Link href="/leads?new=1">Add a lead</Link></Button>}
       </Card>
       {kind === "service" && <NeedsYou items={office} />}
-      <div className="grid gap-4 md:grid-cols-2 [&>*]:min-w-0">
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <TeamToday items={visits} tz={tz} />
         {ctx.permissions.has("billing.view") && <Section title="Estimates waiting on an answer" href="/estimates">
           {waiting.length === 0 ? <Quiet>No estimates are out right now.</Quiet> : <ul className="px-2 pb-2">{waiting.map((e) => (
@@ -123,7 +124,10 @@ async function desk(tx: Tx, ctx: AppContext, today: string, kind: "sales" | "ser
   );
 }
 
-// ---------------------------------------------------------------- owner and managers
+/** No figure is shown as a dash, never as a zero. */
+const figure = (n: number | null) => (n === null ? "—" : money(n));
+
+// ---------------------------------------------------------------- owner
 async function lead(tx: Tx, ctx: AppContext, today: string) {
   const loc = ctx.location.id, tz = ctx.location.timezone;
   const { range } = await resolveRange(tx, tz, "mtd");
@@ -133,9 +137,35 @@ async function lead(tx: Tx, ctx: AppContext, today: string) {
     <>
       <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0"><NeedsYou items={items} />{jobs && <TeamToday items={visits} tz={tz} />}</div>
       <Figures items={[
-        { label: "Sold this month", value: money(sold ?? 0), href: "/pipeline" }, ...(bills ? [{ label: "Collected this month", value: money(got ?? 0), href: "/invoices" }, { label: "Owed to you", value: money(owed ?? 0), href: "/invoices?status=open" }] : []),
+        { label: "Sold this month", value: money(sold ?? 0), href: "/pipeline" }, ...(bills ? [{ label: "Collected this month", value: figure(got), href: "/invoices" }, { label: "Owed to you", value: figure(owed), href: "/invoices?status=open" }] : []),
         { label: "New leads this month", value: String(leads ?? 0), href: "/leads" }]} />
       <Link href="/dashboard" className="inline-flex items-center gap-1 text-[13.5px] font-medium text-primary hover:underline">All the numbers <ArrowRight className="size-3.5" /></Link>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- operations manager
+async function ops(tx: Tx, ctx: AppContext, today: string) {
+  const loc = ctx.location.id, tz = ctx.location.timezone;
+  const [items, week] = await Promise.all([needs(tx, ctx, today), agenda(tx, loc, tz, today, 7)]);
+  const days = [...new Set(week.map((i) => i.day))].filter((d) => d > today);
+  const closed = (s: string) => s === "Completed" || s === "Showed";
+  const now = week.filter((i) => i.day === today);
+  // Running the day comes before the money, which stays one tap away under Invoices.
+  const work = items.filter((i) => !["late", "quotes"].includes(i.id));
+  return (
+    <>
+      <Figures items={[
+        { label: "Visits today", value: String(now.length), hint: now.length ? `${now.filter((i) => closed(i.status)).length} done` : undefined, href: "/schedule" },
+        { label: "Nobody assigned, next 7 days", value: String(week.filter((i) => !i.personId && !closed(i.status)).length), href: "/schedule", alert: week.some((i) => !i.personId && !closed(i.status)) },
+        { label: "Double booked, next 7 days", value: String(week.filter((i) => i.clash).length), href: "/schedule", alert: week.some((i) => i.clash) },
+        { label: "Visits after today, next 6 days", value: String(week.length - now.length), href: "/schedule" }]} />
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0"><TeamToday items={now} tz={tz} /><NeedsYou items={work} /></div>
+      <Section title="Coming up" href="/schedule" link="Open schedule">
+        {days.length === 0 ? <Quiet>Nothing is booked for the next 6 days.</Quiet> : <ul className="grid gap-x-6 px-5 pb-4 md:grid-cols-2">{days.map((d) => { const v = week.filter((i) => i.day === d), open = v.filter((i) => !i.personId).length; return (
+          <li key={d} className="border-t py-2.5 text-[13.5px]"><div className="flex justify-between gap-3"><span className="font-medium">{dayName(d, { weekday: "long", month: "short", day: "numeric" })}</span><span className="text-muted">{v.length} visit{v.length === 1 ? "" : "s"}{open > 0 && <span className="text-danger"> · {open} unassigned</span>}</span></div>
+            <p className="truncate text-[12.5px] text-muted">{v.slice(0, 3).map((i) => i.who).join(", ")}{v.length > 3 && ` and ${v.length - 3} more`}</p></li>); })}</ul>}
+      </Section>
     </>
   );
 }
@@ -147,19 +177,19 @@ async function moneyDesk(tx: Tx, ctx: AppContext, today: string) {
   const { range } = await resolveRange(tx, ctx.location.timezone, "mtd");
   const [items, got, owed, late, paid] = await Promise.all([needs(tx, ctx, today), COMPUTE.collected_revenue(tx, loc, range), COMPUTE.outstanding_revenue(tx, loc, range),
     tx<{ id: string; number: number; title: string; left: number; due_on: string; phone: string | null; full_name: string | null; email: string | null }[]>`
-      select i.id, i.number, i.title, (i.total - i.amount_paid)::float as left, i.due_on::text, c.phone, c.full_name, c.email::text from invoices i left join contacts c on c.id = i.contact_id
+      select i.id, case when i.flyra_id is null then i.number else 0 end as number, i.title, (i.total - i.amount_paid)::float as left, i.due_on::text, c.phone, c.full_name, c.email::text from invoices i left join contacts c on c.id = i.contact_id
       where i.location_id = ${loc} and i.status = 'sent' and i.due_on < ${today}::date order by i.due_on limit 10`,
     tx<{ id: string; invoice_id: string; amount: number; received_at: Date; full_name: string | null; email: string | null; phone: string | null }[]>`
       select p.id, p.invoice_id, p.amount::float as amount, p.received_at, c.full_name, c.email::text, c.phone from payments p join invoices i on i.id = p.invoice_id left join contacts c on c.id = i.contact_id
       where p.location_id = ${loc} order by p.received_at desc limit 6`]);
   return (
     <>
-      <Figures items={[{ label: "Collected this month", value: money(got ?? 0), href: "/invoices?status=paid" }, { label: "Owed to you", value: money(owed ?? 0), href: "/invoices?status=open" }]} />
+      <Figures items={[{ label: "Collected this month", value: figure(got), href: "/invoices?status=paid" }, { label: "Owed to you", value: figure(owed), href: "/invoices?status=open" }]} />
       <NeedsYou items={items} />
-      <div className="grid gap-4 md:grid-cols-2 [&>*]:min-w-0">
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Section title="Overdue, oldest first" href="/invoices?status=overdue">{late.length === 0 ? <Quiet>Nothing is overdue.</Quiet> : <ul className="px-2 pb-2">{late.map((i) => (
-          <li key={i.id} className="flex items-center gap-2 rounded-xl px-3 py-2 text-[13.5px]"><Link href={`/invoices/${i.id}`} className="min-w-0 flex-1 hover:text-primary"><span className="block truncate font-medium">{displayName(i)}</span><span className="block truncate text-[12.5px] text-muted">#{i.number} {i.title} · due {shortDay(i.due_on)}</span></Link><span className="tabular font-medium text-danger">{money(i.left)}</span>{i.phone && <CallButton phone={i.phone} name={displayName(i)} variant="secondary" />}</li>))}</ul>}</Section>
-        <Section title="Latest payments" href="/invoices?status=paid">{paid.length === 0 ? <Quiet>No payments recorded yet.</Quiet> : <ul className="px-2 pb-2">{paid.map((p) => (
+          <li key={i.id} className="flex items-center gap-2 rounded-xl px-3 py-2 text-[13.5px]"><Link href={`/invoices/${i.id}`} className="min-w-0 flex-1 hover:text-primary"><span className="block truncate font-medium">{displayName(i)}</span><span className="block truncate text-[12.5px] text-muted">{i.number > 0 && `#${i.number} `}{i.title} · due {shortDay(i.due_on)}</span></Link><span className="tabular font-medium text-danger">{money(i.left)}</span>{i.phone && <CallButton phone={i.phone} name={displayName(i)} variant="secondary" />}</li>))}</ul>}</Section>
+        <Section title="Latest payments" href="/invoices?status=paid">{paid.length === 0 ? <Quiet>{got === null && owed !== null ? "Payments are listed in Flyra." : "No payments recorded yet."}</Quiet> : <ul className="px-2 pb-2">{paid.map((p) => (
           <li key={p.id}><Link href={`/invoices/${p.invoice_id}`} className="flex justify-between gap-3 rounded-xl px-3 py-2 text-[13.5px] hover:bg-surface-muted/70"><span className="min-w-0 truncate">{displayName(p)}</span><span className="shrink-0 text-muted">{inTz(p.received_at, ctx.location.timezone, { month: "short", day: "numeric" })} · <span className="tabular font-medium text-foreground">{money(p.amount)}</span></span></Link></li>))}</ul>}</Section>
       </div>
     </>

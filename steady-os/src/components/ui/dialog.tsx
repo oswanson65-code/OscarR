@@ -9,7 +9,7 @@ export function Dialog({ open, onOpenChange, title, description, children, trigg
     <D.Root open={open} onOpenChange={onOpenChange}>
       {trigger && <D.Trigger asChild>{trigger}</D.Trigger>}
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-50 bg-[#060a13]/45 backdrop-blur-[2px]" />
+        <D.Overlay className="fixed inset-0 z-50 bg-black/25" />
         <D.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[94vw] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border bg-surface p-6 shadow-pop">
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>

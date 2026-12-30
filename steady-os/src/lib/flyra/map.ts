@@ -63,3 +63,22 @@ export function person(r: Any): Who {
 }
 
 export const dollars = (cents: unknown): number => (typeof cents === "number" && Number.isFinite(cents) && cents > 0 ? Math.round(cents) / 100 : 0);
+
+export function invoiceState(s: unknown): "draft" | "sent" | "paid" | "void" {
+  const v = String(s).toLowerCase();
+  return v === "paid" || v === "draft" ? v : /^(void|voided|deleted|cancell?ed)$/.test(v) ? "void" : "sent"; // Flyra: anything else is still owed
+}
+
+/** Flyra doesn't publish what an invoice row looks like. An amount is read only from a name that says it is in cents; without a total, nothing is guessed. */
+export function invoiceMoney(r: Any): { total: number; paid: number } {
+  const cents = (...names: string[]) => names.map((n) => r[n]).find((v) => typeof v === "number" && Number.isInteger(v) && v >= 0) as number | undefined;
+  const total = cents("total_cents", "amount_cents");
+  if (total === undefined) throw new UnknownForm("Flyra sent invoices without an amount this app can read, so none are shown here. Open Flyra for invoices.");
+  if (invoiceState(r.status) === "paid") return { total: total / 100, paid: total / 100 };
+  const left = cents("balance_cents", "balance_due_cents", "amount_due_cents", "outstanding_cents", "remaining_cents");
+  const paid = left !== undefined ? total - left : cents("amount_paid_cents", "paid_cents", "paid_amount_cents") ?? 0;
+  return { total: total / 100, paid: Math.min(total, Math.max(0, paid)) / 100 };
+}
+
+/** Flyra's answer can't be read with certainty, so nothing is stored from it. */
+export class UnknownForm extends Error {}

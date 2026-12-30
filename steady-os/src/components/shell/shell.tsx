@@ -50,7 +50,7 @@ const noopSubscribe = () => () => {};
 
 function Count({ n, className }: { n: number; className?: string }) {
   return (
-    <span className={cn("tabular rounded-full bg-primary px-1.5 text-[10.5px] font-semibold leading-4 text-white", className)}>
+    <span className={cn("tabular rounded-full bg-primary px-1.5 text-[10.5px] font-semibold leading-4 text-primary-foreground", className)}>
       {n > 99 ? "99+" : n}<span className="sr-only"> waiting</span>
     </span>
   );
@@ -174,7 +174,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
       <aside className={cn("sticky top-0 hidden h-screen shrink-0 border-r bg-surface md:block", collapsed ? "w-[68px]" : "w-64")}>{sidebar(false)}</aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
-          <div className="animate-fade absolute inset-0 bg-[#060a13]/45 backdrop-blur-[2px]" onClick={() => setMobileOpen(false)} />
+          <div className="animate-fade absolute inset-0 bg-black/25" onClick={() => setMobileOpen(false)} />
           <aside className="absolute inset-y-0 left-0 w-[86vw] max-w-80 border-r bg-surface shadow-pop">{sidebar(true)}</aside>
         </div>
       )}
@@ -185,7 +185,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
           </Link>
           <button
             onClick={() => setPaletteOpen(true)}
-            className="hidden h-10 w-full max-w-md items-center gap-2.5 rounded-full border bg-surface px-4 text-[13.5px] text-muted shadow-card transition-colors hover:border-primary/40 md:flex"
+            className="hidden h-10 w-full max-w-md items-center gap-2.5 rounded-lg border bg-surface px-4 text-[13.5px] text-muted transition-colors hover:border-primary/40 md:flex"
           >
             <Search className="size-4" />
             <span>Search customers, jobs, invoices or pages</span>
@@ -198,7 +198,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
             {aiEnabled && !pathname.startsWith("/ai") && (
               <button
                 onClick={() => setAiOpen(true)}
-                className="mr-1 flex h-9 items-center gap-1.5 rounded-full bg-[linear-gradient(135deg,var(--primary),var(--sky))] px-3 text-[13px] font-medium text-white shadow-[0_4px_14px_-4px_rgb(37_99_255/.55)] transition-transform hover:scale-[1.02] active:scale-[.98] sm:px-3.5"
+                className="mr-1 flex h-9 items-center gap-1.5 rounded-full border bg-surface px-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary-soft sm:px-3.5"
                 aria-label={t("Ask Steady AI")}
               >
                 <Sparkles className="size-4" />
@@ -233,10 +233,10 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
       </nav>
       {aiOpen && (
         <div className="fixed inset-0 z-50">
-          <div className="animate-fade absolute inset-0 bg-[#060a13]/35 backdrop-blur-[2px]" onClick={() => setAiOpen(false)} />
+          <div className="animate-fade absolute inset-0 bg-black/20" onClick={() => setAiOpen(false)} />
           <aside role="dialog" aria-label={t("Steady AI")} className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l bg-surface shadow-pop">
             <div className="flex h-16 items-center gap-2 border-b px-4">
-              <span className="grid size-8 place-items-center rounded-lg bg-[linear-gradient(135deg,var(--primary),var(--sky))] text-white"><Sparkles className="size-4" /></span>
+              <span className="grid size-8 place-items-center rounded-lg bg-primary-soft text-primary"><Sparkles className="size-4" /></span>
               <span className="text-[15px] font-semibold">{company.ai}</span>
               <Link href="/ai" onClick={() => setAiOpen(false)} className="ml-auto rounded-full p-2 text-muted hover:bg-surface-muted hover:text-foreground" aria-label="Open full screen">
                 <Maximize2 className="size-4" />
@@ -262,7 +262,7 @@ function CreateMenu({ items, wide, onPick }: { items: Props["create"]; wide: boo
   return (
     <div className={cn("px-3 pb-3", !wide && "flex justify-center px-0")}>
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger aria-label="Create" className={cn("flex h-10 items-center justify-center gap-2 rounded-xl bg-foreground text-[13.5px] font-medium text-background transition-opacity hover:opacity-90", wide ? "w-full" : "w-10")}>
+        <DropdownMenu.Trigger aria-label="Create" className={cn("flex h-10 items-center justify-center gap-2 rounded-xl bg-primary text-[13.5px] font-medium text-primary-foreground transition-colors hover:bg-primary-strong", wide ? "w-full" : "w-10")}>
           <Plus className="size-4" />{wide && "Create"}
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
@@ -396,7 +396,7 @@ function UserMenu({ user }: { user: Props["user"] }) {
   const initials = (user.name ?? user.email).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 2).map((s) => s[0]?.toUpperCase()).join("");
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="ml-1 grid size-9 place-items-center rounded-full bg-[linear-gradient(135deg,#0b1324,#22314f)] text-[12px] font-semibold text-white ring-2 ring-surface dark:bg-[linear-gradient(135deg,var(--primary),var(--sky))]" aria-label="Account menu">
+      <DropdownMenu.Trigger className="ml-1 grid size-9 place-items-center rounded-full border bg-surface-muted text-[12px] font-semibold text-foreground hover:border-primary/40" aria-label="Account menu">
         {initials}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

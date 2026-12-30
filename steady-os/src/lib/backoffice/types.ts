@@ -80,11 +80,11 @@ export const ESTIMATE_STATUS = {
 } as const;
 export type EstimateStatus = keyof typeof ESTIMATE_STATUS;
 
-export function invoiceStatus(i: { status: string; total: number; amount_paid: number; due_on: string }, today: string): { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" } {
+export function invoiceStatus(i: { status: string; total: number; amount_paid: number; due_on: string | null }, today: string): { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" } {
   if (i.status === "void") return { label: "Void", tone: "neutral" };
   if (i.status === "paid") return { label: "Paid", tone: "success" };
   if (i.status === "draft") return { label: "Not sent", tone: "warning" };
-  if (i.due_on < today) return { label: "Overdue", tone: "danger" };
+  if (i.due_on && i.due_on < today) return { label: "Overdue", tone: "danger" };
   return i.amount_paid > 0 ? { label: "Part paid", tone: "info" } : { label: "Sent", tone: "info" };
 }
 

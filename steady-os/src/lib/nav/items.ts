@@ -18,7 +18,7 @@ export const NAV: NavGroup[] = [
     label: "Work",
     items: [
       { label: "Home", href: "/", icon: "House", keywords: "start today my day" },
-      { label: "Dashboard", href: "/dashboard", icon: "LayoutDashboard", permission: "dashboard.view", keywords: "metrics numbers kpi revenue executive" },
+      { label: "Dashboard", href: "/dashboard", icon: "LayoutDashboard", permission: "actions.view_team", keywords: "metrics numbers kpi revenue executive" },
       { label: "To do", href: "/actions", icon: "ListChecks", permission: "actions.view", keywords: "today tasks daily action center to do" },
       { label: "Schedule", href: "/schedule", icon: "CalendarDays", permission: "jobs.view", keywords: "calendar jobs dispatch installs water test appointments" },
       { label: "Inbox", href: "/conversations", icon: "MessagesSquare", permission: "conversations.view", keywords: "conversations sms texts email" },

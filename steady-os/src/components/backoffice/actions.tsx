@@ -92,10 +92,10 @@ export function Checklist({ jobId, items, canEdit }: { jobId: string; items: { l
 
 export function PaymentButton({ invoiceId, balance }: { invoiceId: string; balance: number }) {
   const [open, setOpen] = useState(false);
-  const [v, setV] = useState({ amount: balance.toFixed(2), method: "card" as PaymentMethod, reference: "" });
+  const [v, setV] = useState({ amount: balance.toFixed(2), method: "card" as PaymentMethod, reference: "", key: "" });
   const { pending, run } = useRun();
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setV({ amount: balance.toFixed(2), method: "card", reference: "" }); }} title="Record a payment" description={`${usd(balance)} is still owed. This records money you already received; it does not charge a card.`}
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setV({ amount: balance.toFixed(2), method: "card", reference: "", key: crypto.randomUUID() }); }} title="Record a payment" description={`${usd(balance)} is still owed. This records money you already received; it does not charge a card.`}
       trigger={<Button variant="secondary"><CircleDollarSign /> Record payment</Button>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(() => takePayment({ invoiceId, ...v }), () => setOpen(false)); }}>
         <Field label="Amount ($)">{(id) => <Input id={id} type="number" min="0.01" step="0.01" max={balance} inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} required />}</Field>

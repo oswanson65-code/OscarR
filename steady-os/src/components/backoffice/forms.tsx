@@ -45,7 +45,7 @@ export function EstimateForm({ contact, items, people, taxRate, value, expiresOn
         <div className="mb-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="Options">
           {opts.map((o, i) => (
             <button key={o.id} type="button" role="tab" aria-selected={o.id === cur.id} onClick={() => setTab(i)}
-              className={cn("rounded-full border px-3.5 py-1.5 text-[13.5px] font-medium", o.id === cur.id ? "border-primary bg-primary text-white" : "bg-surface text-muted hover:text-foreground")}>
+              className={cn("rounded-full border px-3.5 py-1.5 text-[13.5px] font-medium", o.id === cur.id ? "border-primary bg-primary text-primary-foreground" : "bg-surface text-muted hover:text-foreground")}>
               {o.name || `Option ${i + 1}`}{o.recommended && " ★"}
             </button>
           ))}

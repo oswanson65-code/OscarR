@@ -25,7 +25,7 @@ export function Approve({ token, options, taxRate, depositPercent, open, chosen,
           {options.map((o) => (
             <label key={o.id} className={cn("flex cursor-pointer items-start gap-3 rounded-2xl border bg-surface p-4 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", o.id === pick && "border-primary ring-1 ring-primary")}>
               <input type="radio" name="option" className="sr-only" checked={o.id === pick} onChange={() => setPick(o.id)} />
-              <span aria-hidden className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border", o.id === pick && "border-primary bg-primary text-white")}>{o.id === pick && <Check className="size-3.5" />}</span>
+              <span aria-hidden className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border", o.id === pick && "border-primary bg-primary text-primary-foreground")}>{o.id === pick && <Check className="size-3.5" />}</span>
               <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">{o.name}{o.recommended && <Badge tone="info">Recommended</Badge>}</span>
                 <span className="tabular block text-[18px] font-semibold">{usd(totals(o.lines, o.discount, taxRate).total)}</span></span>
             </label>

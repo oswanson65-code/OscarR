@@ -114,6 +114,9 @@ export const METRICS: MetricDef[] = [
   },
 ];
 
+/** Money figures need only billing access. The rest count deals and visits, which would read as zero for someone who can't open those. */
+export const readable = (id: string, permissions: { has(p: "pipeline.view"): boolean }) => permissions.has("pipeline.view") || ["collected_revenue", "outstanding_revenue", "mrr"].includes(id);
+
 export const METRIC_BY_ID = Object.fromEntries(METRICS.map((m) => [m.id, m])) as Record<string, MetricDef>;
 
 export function formatMetric(value: number | null, format: MetricFormat): string {

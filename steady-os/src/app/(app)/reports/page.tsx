@@ -4,7 +4,7 @@ import { ArrowUpRight, Clock3, PhoneCall, Plug } from "lucide-react";
 import { requirePage } from "@/lib/auth/context";
 import { say } from "@/lib/company/profile";
 import { withUser } from "@/lib/db";
-import { METRICS, formatMetric, type MetricDef } from "@/lib/metrics/definitions";
+import { METRICS, formatMetric, readable, type MetricDef } from "@/lib/metrics/definitions";
 import { COMPUTE, previousRange } from "@/lib/metrics/registry";
 import { resolveRange, PRESETS } from "@/lib/metrics/range";
 import { Badge, Card, PageHeader } from "@/components/ui/basic";
@@ -20,6 +20,7 @@ type Value = { def: MetricDef; value: number | null; prev: number | null; target
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string }> }) {
   const ctx = await requirePage("dashboard.view");
+  const sales = ctx.permissions.has("pipeline.view");
   const sp = await searchParams;
   const loc = ctx.location.id;
   const tz = ctx.location.timezone;
@@ -30,7 +31,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const targets = Object.fromEntries((await tx<{ metric_id: string; target: number }[]>`
       select metric_id, target::float from metric_targets where location_id = ${loc} and period = 'month'`).map((t) => [t.metric_id, t.target]));
     // Sent together on one connection, so the page waits for one round trip instead of one per number.
-    const values: Value[] = await Promise.all(METRICS.filter((m) => m.status === "live").map(async (def) => {
+    const values: Value[] = await Promise.all(METRICS.filter((m) => m.status === "live" && readable(m.id, ctx.permissions)).map(async (def) => {
       const fn = COMPUTE[def.id];
       const [value, prev] = await Promise.all([fn(tx, loc, range), def.snapshot ? null : fn(tx, loc, prevR)]);
       return { def, value, prev, target: targets[def.id] ?? null };
@@ -70,7 +71,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         {["won_value", "collected_revenue", "outstanding_revenue", "mrr"].filter((id) => v[id] && v[id].value !== null).map((id) => <MetricTile key={id} v={v[id]} href={qs(id)} />)}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 empty:hidden md:gap-4 xl:grid-cols-4">
         {["total_leads", "close_rate", "avg_won_value", "open_pipeline"].filter((id) => v[id]).map((id) => <MetricTile key={id} v={v[id]} href={qs(id)} />)}
       </div>
 
@@ -84,7 +85,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      {sales && <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <div className="flex items-center justify-between px-5 pb-2 pt-5">
             <div>
@@ -113,7 +114,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             {v.lead_contact_rate && <SideStat icon={<PhoneCall className="size-4" />} v={v.lead_contact_rate} href={qs("lead_contact_rate")} />}
           </div>
         </Card>
-      </div>
+      </div>}
 
       {ctx.permissions.has("billing.view") && (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -131,7 +132,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </div>
       )}
 
-      <GrowthSimulator actual={data.actual} />
+      {sales && <GrowthSimulator actual={data.actual} />}
 
       <details className="group rounded-2xl border bg-surface shadow-card">
         <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
@@ -204,7 +205,7 @@ function FunnelRow({ step, v, bar, href }: { step: number; v: Value; bar: number
         <span className="tabular grid size-6 place-items-center rounded-full bg-primary-soft text-[11px] font-semibold text-primary">{step}</span>
         <span className="truncate text-[13.5px] font-medium">{v.def.label}</span>
         <span className="col-span-3 col-start-1 row-start-2 h-2 overflow-hidden rounded-full bg-surface-muted sm:col-span-1 sm:col-start-3 sm:row-start-1">
-          <span className="block h-full rounded-full bg-[linear-gradient(90deg,var(--sky),var(--primary))]" style={{ width: `${pct}%` }} />
+          <span className="block h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
         </span>
         <span className="col-start-3 row-start-1 flex items-center justify-end gap-2 sm:col-start-4">
           <span className="tabular text-[15px] font-semibold">{formatMetric(v.value, v.def.format)}</span>
@@ -232,7 +233,7 @@ function SideStat({ icon, v, href }: { icon: React.ReactNode; v: Value; href: st
 }
 
 function buckets(rows: { days: number; owed: number }[]) {
-  const b: [string, (d: number) => boolean][] = [["Not due yet", (d) => d <= 0], ["1 to 30 days late", (d) => d > 0 && d <= 30], ["31 to 60 days late", (d) => d > 30 && d <= 60], ["61 to 90 days late", (d) => d > 60 && d <= 90], ["Over 90 days late", (d) => d > 90]];
+  const b: [string, (d: number) => boolean][] = [["Not due, or no date", (d) => d <= 0], ["1 to 30 days late", (d) => d > 0 && d <= 30], ["31 to 60 days late", (d) => d > 30 && d <= 60], ["61 to 90 days late", (d) => d > 60 && d <= 90], ["Over 90 days late", (d) => d > 90]];
   return b.map(([label, is]) => { const hit = rows.filter((r) => is(r.days)); return { label, value: hit.reduce((s, r) => s + r.owed, 0), n: hit.length }; });
 }
 

@@ -33,6 +33,10 @@ export const setStatus = (locationId: string, flyraId: string, from: string, to:
   }
 });
 
+/** A payment already received, saved on the Flyra invoice. The same key never counts twice, so a retry is safe. */
+export const payInvoice = (locationId: string, flyraId: string, p: { amount: number; method: string; reference: string; key: string }) => live(locationId, (c) =>
+  c.request("POST", `/invoices/${encodeURIComponent(flyraId)}/record-payment`, { live: true, body: { amount_cents: Math.round(p.amount * 100), payment_method: p.method, idempotency_key: p.key, external_reference: p.reference || undefined } }));
+
 export type JobEdit = { title?: string; notes?: string; price?: number; time?: { start: Date | null; end: Date | null }; crew?: { off: string | null; on: string | null }; tell: boolean };
 export const editJob = (locationId: string, flyraId: string, e: JobEdit) => live(locationId, async (c) => {
   const words = { ...(e.title !== undefined && { title: e.title }), ...(e.notes !== undefined && { notes: e.notes }), ...(e.price !== undefined && { price: e.price }) };

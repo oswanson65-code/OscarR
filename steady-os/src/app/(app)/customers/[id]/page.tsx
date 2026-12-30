@@ -68,7 +68,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
     const work = await tx<WorkRow[]>`
       select 'job' as kind, id, number, title, status, total::float as total, 0::float as paid, starts_at as at, null::text as due, created_at from work_orders where contact_id = ${id}
       union all select 'estimate', id, number, title, status, total::float, 0, null, null, created_at from estimates where contact_id = ${id}
-      union all select 'invoice', id, number, title, status, total::float, amount_paid::float, null, due_on::text, created_at from invoices where contact_id = ${id}
+      union all select 'invoice', id, case when flyra_id is null then number else 0 end, title, status, total::float, amount_paid::float, null, due_on::text, created_at from invoices where contact_id = ${id}
       union all select 'plan', id, 0, name, status, price::float, 0, null, next_visit_on::text, created_at from service_plans where contact_id = ${id}
       order by created_at desc limit 40`;
     const today = await localToday(tx, ctx.location.id), fields = await loadFields(tx, ctx.organization.id);
@@ -184,13 +184,13 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
 
 function WorkItem({ w, today, tz, money: showMoney }: { w: WorkRow; today: string; tz: string; money: boolean }) {
   const st = w.kind === "job" ? JOB_STATUS[w.status as JobStatus] : w.kind === "estimate" ? ESTIMATE_STATUS[w.status as EstimateStatus]
-    : w.kind === "invoice" ? invoiceStatus({ status: w.status, total: w.total, amount_paid: w.paid, due_on: w.due! }, today)
+    : w.kind === "invoice" ? invoiceStatus({ status: w.status, total: w.total, amount_paid: w.paid, due_on: w.due }, today)
     : { label: w.status === "active" ? "Active" : w.status === "paused" ? "Paused" : "Cancelled", tone: w.status === "active" ? "success" as const : "neutral" as const };
   const name = { job: "Job", estimate: "Estimate", invoice: "Invoice", plan: "Service plan" }[w.kind];
   return (
     <li className="flex items-start justify-between gap-3">
       <div className="min-w-0"><Link href={w.kind === "plan" ? "/plans" : `/${w.kind}s/${w.id}`} className="font-medium hover:text-primary hover:underline">{w.title}</Link>
-        <div className="text-[12px] text-muted">{name}{w.kind !== "plan" && ` #${w.number}`}{w.at && ` · ${inTz(w.at, tz, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`}{w.kind === "plan" && w.status === "active" && ` · next visit ${shortDay(w.due!)}`}{showMoney && w.total > 0 && ` · ${usd(w.total)}`}</div></div>
+        <div className="text-[12px] text-muted">{name}{w.number > 0 && ` #${w.number}`}{w.at && ` · ${inTz(w.at, tz, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`}{w.kind === "plan" && w.status === "active" && ` · next visit ${shortDay(w.due!)}`}{showMoney && w.total > 0 && ` · ${usd(w.total)}`}</div></div>
       <Badge tone={st.tone} className="shrink-0">{st.label}</Badge>
     </li>
   );

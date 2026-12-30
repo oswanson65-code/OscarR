@@ -75,10 +75,10 @@ export async function globalSearch(q: string): Promise<SearchHit[]> {
       select d.kind, d.id, d.number, d.title, c.full_name from (
         select 'job' as kind, id, number, title, contact_id, created_at from work_orders where location_id = ${loc}
         union all select 'estimate', id, number, title, contact_id, created_at from estimates where location_id = ${loc}
-        union all select 'invoice', id, number, title, contact_id, created_at from invoices where location_id = ${loc}) d
+        union all select 'invoice', id, case when flyra_id is null then number else 0 end, title, contact_id, created_at from invoices where location_id = ${loc}) d
       left join contacts c on c.id = d.contact_id
       where d.title ilike ${like} or c.full_name ilike ${like} or d.number::text = ${query.data.replace(/^#/, "")} order by d.created_at desc limit 9`) {
-      hits.push({ kind: r.kind, id: r.id, label: `${r.kind[0].toUpperCase()}${r.kind.slice(1)} #${r.number}`, detail: [r.title, r.full_name].filter(Boolean).join(" · "), href: `/${r.kind}s/${r.id}` });
+      hits.push({ kind: r.kind, id: r.id, label: `${r.kind[0].toUpperCase()}${r.kind.slice(1)}${r.number ? ` #${r.number}` : ""}`, detail: [r.title, r.full_name].filter(Boolean).join(" · "), href: `/${r.kind}s/${r.id}` });
     }
     return hits;
   });

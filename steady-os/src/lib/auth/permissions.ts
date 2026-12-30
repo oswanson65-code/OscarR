@@ -19,12 +19,12 @@ export type Role = (typeof ROLES)[number];
 export const ROLE_LABELS: Record<Role, string> = {
   owner: "Owner",
   executive_admin: "Executive administrator",
-  location_manager: "Location manager",
+  location_manager: "Operations manager",
   marketing_manager: "Marketing manager",
   sales_rep: "Sales representative",
   appointment_setter: "Appointment setter",
-  technician: "Technician",
-  customer_service: "Customer service",
+  technician: "Plumber or technician",
+  customer_service: "Customer care",
   accountant: "Accountant",
 };
 

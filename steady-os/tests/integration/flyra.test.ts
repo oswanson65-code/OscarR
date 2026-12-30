@@ -11,14 +11,15 @@ vi.mock("@/lib/auth/context", async (orig) => ({ ...(await orig<typeof import("@
 /** A stand-in built from Flyra's published API description. Set before anything reads the environment. */
 const fake = vi.hoisted(() => {
   process.env.FLYRA_API_BASE = "http://127.0.0.1:4622";
-  return { calls: [] as { method: string; path: string; q: URLSearchParams; body: Record<string, never> }[], auth: "", lists: {} as Record<string, Record<string, unknown>[]>, threads: {} as Record<string, Record<string, unknown>[]>, on: {} as Record<string, (b: Record<string, never>) => [number, unknown]>, denied: new Set<string>() };
+  return { calls: [] as { method: string; path: string; q: URLSearchParams; body: Record<string, never> }[], auth: "", lists: {} as Record<string, Record<string, unknown>[]>, threads: {} as Record<string, Record<string, unknown>[]>, on: {} as Record<string, (b: Record<string, never>) => [number, unknown]>, denied: new Set<string>(), owed: undefined as number | undefined };
 });
 
 import { connectFlyra, disconnectFlyra } from "@/app/(app)/integrations/flyra-actions";
-import { saveJob, setJobStatus } from "@/lib/backoffice/mutations";
+import { saveJob, sendDocument, setJobStatus, takePayment, voidInvoice } from "@/lib/backoffice/mutations";
 import { runBackOffice } from "@/lib/backoffice/run";
 import { moveOpportunity } from "@/lib/server/mutations";
 import { PARTS, startSync } from "@/lib/flyra/sync";
+import { COMPUTE } from "@/lib/metrics/registry";
 import { sendMessage } from "@/lib/ghl/sync";
 import { handlers, runWorker } from "@/lib/jobs/worker";
 import { reclassifyContacts } from "@/lib/leads/reclassify";
@@ -31,12 +32,13 @@ const emp = uuid(), cust = uuid(), lead = uuid(), job = uuid(), est = uuid(), co
 const inDays = (n: number) => new Date(Date.now() + n * 86400_000).toISOString();
 
 function reset() {
-  Object.assign(fake, { calls: [], on: {}, denied: new Set<string>() });
+  Object.assign(fake, { calls: [], on: {}, denied: new Set<string>(), owed: undefined });
   fake.lists = {
     employees: [{ id: emp, first_name: "Terry", last_name: "Tech", email: "terry@test.local", role: "Technician", is_active: true }],
     customers: [{ id: cust, first_name: "Casey", last_name: "Customer", email: "casey@test.local", mobile_phone: "(704) 555-0101", address: "1 Main St", city: "Charlotte", state: "NC", zip: "28202", created_at: inDays(-30) }],
     leads: [{ id: lead, first_name: "Lee", last_name: "Lead", phone: "+17045550102", status: "open", stage: "estimate_sent", pipeline_id: "p1", source: "Referral", value_cents: 350000, created_at: inDays(-2), updated_at: inDays(-1) }],
     jobs: [{ id: job, status: "scheduled", title: "Softener install", scheduled_start: inDays(0.5), scheduled_end: inDays(0.6), amount_cents: 299500, customer_id: cust, address: "1 Main St", dispatched_employee_ids: [emp], notes: "Gate code 12", created_at: inDays(-1) }],
+    invoices: [],
     estimates: [{ id: est, customer_id: cust, status: "sent", subject: "Whole home", total_cents: 512345, created_at: inDays(-3) }],
     conversations: [{ id: `contact_${contact}`, name: "Casey Customer", phone: "+17045550101", customer_id: `cus_${cust}`, last_message_at: inDays(-0.1), last_message_direction: "inbound", needs_reply: true }],
   };
@@ -68,10 +70,15 @@ beforeAll(async () => {
       fake.calls.push({ method: req.method!, path, q: u.searchParams, body });
       const send = (s: number, b: unknown) => res.writeHead(s, { "Content-Type": "application/json" }).end(JSON.stringify(b));
       if (fake.auth !== `Bearer ${KEY}`) return send(401, { error: "Invalid or revoked API key" });
-      const area = path.split("/")[1];
+      const area = path === "/actions/flyra_list_invoices" ? "invoices" : path.split("/")[1];
       if (fake.denied.has(area)) return send(403, { error: "no", code: "scope_denied", required_scope: `${area}:read` });
       const special = fake.on[`${req.method} ${path}`];
       if (special) return send(...special(body));
+      if (path === "/actions/flyra_list_invoices") {
+        const open = fake.lists.invoices.filter((i) => !["paid", "draft", "void"].includes(String(i.status)));
+        const list = (body as { status?: string }).status === "unpaid" ? open : fake.lists.invoices, { offset, limit } = body as { offset: number; limit: number };
+        return limit > 50 ? send(400, { error: "limit" }) : send(200, { data: { invoices: list.slice(offset, offset + limit), outstanding: { total_cents: fake.owed ?? open.reduce((n, i) => n + Number(i.total_cents) - Number(i.amount_paid_cents ?? 0), 0) } } });
+      }
       const thread = /^\/conversations\/([^/]+)\/messages$/.exec(path);
       if (thread) return send(200, { data: { messages: (fake.threads[decodeURIComponent(thread[1])] ?? []).filter((m) => !u.searchParams.get("after") || String(m.sent_at) > u.searchParams.get("after")!), has_more: false } });
       if (path === "/conversations") return send(200, { data: { items: fake.lists.conversations, next_offset: null } });
@@ -162,6 +169,72 @@ describe("bringing records in", () => {
   });
 });
 
+describe("invoices", () => {
+  const bill = (o: object = {}) => ({ id: `inv_${uuid()}`, customer_id: `cus_${cust}`, job_id: job, job_status: "completed", status: "sent", subject: "Softener install", total_cents: 100000, sent_at: inDays(-20), created_at: inDays(-20), ...o });
+  const mine = (o: { id: string }) => admin`select title, status, total::float, amount_paid::float as paid, due_on::text, public_token, contact_id is not null as customer, work_order_id is not null as job from invoices where location_id = ${loc.locationId} and flyra_id = ${o.id.slice(4)}`.then((r) => r[0]);
+  const note = async () => (await admin`select r.error from sync_runs r join integration_connections c on c.id = r.connection_id where c.location_id = ${loc.locationId} and r.entity = 'Invoices' order by r.id desc limit 1`)[0].error;
+
+  it("shows what is owed, without a made-up due date and without cancelled jobs", async () => {
+    const part = bill({ amount_paid_cents: 25000, due_date: "2026-01-05" }), plain = bill({ total_cents: 4050 }), off = bill({ job_status: "cancelled" }), paid = bill({ status: "paid" });
+    fake.lists.invoices = [part, plain, off, paid]; fake.owed = 79050;
+    await sync();
+    expect(await mine(part)).toEqual({ title: "Softener install", status: "sent", total: 1000, paid: 250, due_on: "2026-01-05", public_token: null, customer: true, job: true });
+    expect(await mine(plain)).toMatchObject({ status: "sent", total: 40.5, paid: 0, due_on: null });
+    expect(await mine(off)).toMatchObject({ status: "void" });
+    expect(await mine(paid)).toMatchObject({ status: "paid", paid: 1000 });
+    expect(await note()).toBeNull();
+    // Payments made in Flyra aren't here, so there is no "collected" figure instead of a zero.
+    const range = { from: new Date(0), to: new Date() };
+    expect(await COMPUTE.outstanding_revenue(admin as never, loc.locationId, range)).toBe(790.5);
+    expect(await COMPUTE.collected_revenue(admin as never, loc.locationId, range)).toBeNull();
+  });
+
+  it("says so when Flyra's own total differs", async () => {
+    fake.lists.invoices = [bill()]; fake.owed = 90000;
+    await sync();
+    expect(await note()).toMatch(/Flyra counts \$900\.00 .* \$1,000\.00/);
+  });
+
+  it("stores nothing it can't read, and still brings in the rest", async () => {
+    const odd = bill({ total_cents: undefined, total: "1000" });
+    fake.lists.invoices = [odd];
+    await sync();
+    expect(await mine(odd)).toBeUndefined();
+    expect(await note()).toMatch(/without an amount/);
+    const [c] = await admin`select scopes, status::text from integration_connections where location_id = ${loc.locationId} and provider = 'flyra'`;
+    expect(c).toEqual({ scopes: PARTS.filter((p) => p !== "invoices"), status: "connected" });
+  });
+
+  it("reads past the first 50, and voids one that is gone from a complete list", async () => {
+    const all = Array.from({ length: 61 }, () => bill());
+    fake.lists.invoices = all;
+    await sync();
+    expect(await mine(all[60])).toMatchObject({ status: "sent" });
+    fake.lists.invoices = all.slice(1);
+    await sync();
+    expect(await mine(all[0])).toMatchObject({ status: "void" });
+    expect(await mine(all[1])).toMatchObject({ status: "sent" });
+  });
+
+  it("saves a payment on the Flyra invoice first, and never sends, voids or bills it from here", async () => {
+    const b = bill(); fake.lists.invoices = [b];
+    await sync();
+    const [{ id }] = await admin`select id from invoices where flyra_id = ${b.id.slice(4)}`;
+    const path = `/invoices/${b.id.slice(4)}/record-payment`, key = uuid();
+    fake.on[`POST ${path}`] = () => [422, { error: "Closed" }];
+    expect(await takePayment({ invoiceId: id, amount: 400, method: "check", key })).toMatchObject({ ok: false, error: expect.stringContaining("Nothing was changed") });
+    expect(await mine(b)).toMatchObject({ paid: 0 });
+    fake.on[`POST ${path}`] = () => [201, { amount_cents: 40000 }];
+    expect(await takePayment({ invoiceId: id, amount: 400, method: "check", reference: "77", key })).toMatchObject({ ok: true });
+    expect(called(path).at(-1)!.body).toEqual({ amount_cents: 40000, payment_method: "check", idempotency_key: key, external_reference: "77" });
+    expect(await mine(b)).toMatchObject({ paid: 400, status: "sent" });
+    expect(await takePayment({ invoiceId: id, amount: 601, method: "cash" })).toMatchObject({ ok: false });
+    expect(await takePayment({ invoiceId: id, amount: 600, method: "cash" })).toMatchObject({ ok: true, message: "Paid in full" });
+    expect(await voidInvoice(id)).toMatchObject({ ok: false });
+    expect(await sendDocument({ kind: "invoice", id, via: "link" })).toMatchObject({ ok: false, error: expect.stringContaining("made in Flyra") });
+  });
+});
+
 describe("working from here", () => {
   const casey = async () => (await admin`select id from contacts where flyra_customer_id = ${cust}`)[0].id as string;
 
@@ -201,7 +274,7 @@ describe("working from here", () => {
     expect(await setJobStatus(w.id, "completed")).toEqual({ ok: true, message: "Job finished" });
     expect(seen).toEqual(["completed", "on_the_way", "arrival", "in_progress", "completed"]);
     expect(await admin`select status from work_orders where id = ${w.id}`).toEqual([{ status: "completed" }]);
-    expect(await admin`select 1 from invoices where location_id = ${loc.locationId}`).toHaveLength(0);
+    expect(await admin`select 1 from invoices where location_id = ${loc.locationId} and flyra_id is null`).toHaveLength(0);
   });
 
   it("keeps the status when Flyra refuses it", async () => {

@@ -4,8 +4,9 @@ import type { TaskGroup } from "@/lib/actions/scoring";
 
 /** What a person's day is built around. Someone with several roles can switch between theirs. */
 export const HOMES = {
-  lead: { label: "Running the company", roles: ["owner", "executive_admin", "location_manager"], queue: null,
-    nav: ["/schedule", "/conversations", "/actions", "/customers", "/pipeline", "/estimates", "/invoices", "/dashboard"] },
+  lead: { label: "Running the company", roles: ["owner", "executive_admin"], queue: null,
+    nav: ["/schedule", "/conversations", "/customers", "/pipeline", "/estimates", "/invoices", "/dashboard"] },
+  ops: { label: "Operations", roles: ["location_manager"], queue: null, nav: ["/schedule", "/conversations", "/customers", "/actions", "/invoices"] },
   tech: { label: "My jobs", roles: ["technician"], queue: null, nav: ["/schedule", "/customers"] },
   sales: { label: "Sales", roles: ["sales_rep", "appointment_setter"], queue: ["calls", "replies", "appointments", "follow_ups"],
     nav: ["/conversations", "/schedule", "/pipeline", "/customers", "/leads", "/estimates"] },

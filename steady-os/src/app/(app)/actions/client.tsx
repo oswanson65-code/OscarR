@@ -25,7 +25,7 @@ export function ActionFilters({ view, canTeam, status, group, groups, total }: {
       <nav aria-label="Type of work" className="no-scrollbar -mx-4 flex max-w-[100vw] gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
         {chips.map((c) => (
           <Link key={c.id} href={href("group", c.id)} replace aria-current={group === c.id ? "true" : undefined}
-            className={cn("shrink-0 rounded-full border px-3 py-1.5 text-[13px] font-medium", group === c.id ? "border-primary bg-primary text-white" : "bg-surface text-muted hover:text-foreground")}>
+            className={cn("shrink-0 rounded-full border px-3 py-1.5 text-[13px] font-medium", group === c.id ? "border-primary bg-primary text-primary-foreground" : "bg-surface text-muted hover:text-foreground")}>
             {c.label} <span className="tabular opacity-75">{c.n}</span>
           </Link>
         ))}

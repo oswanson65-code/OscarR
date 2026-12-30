@@ -5,6 +5,7 @@
  * security applies); hand-offs that touch several modules run as the system after those checks.
  */
 import { revalidatePath } from "next/cache";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { AuthzError, requireAction, type AppContext } from "@/lib/auth/context";
 import { withSystem, withUser, type Tx } from "@/lib/db";
@@ -16,10 +17,10 @@ import {
   acceptEstimate, advanceDeal, completeJob, createJobFromEstimate, declineEstimate, FlowError, insertInvoice, invoiceJob, localToday, newToken, nextNumber, publicUrl, recordPayment,
 } from "@/lib/backoffice/flow";
 import { flyraOn } from "@/lib/flyra/client";
-import { createJob, editJob, employeeId, setStatus } from "@/lib/flyra/push";
+import { createJob, editJob, employeeId, payInvoice, setStatus } from "@/lib/flyra/push";
 import { queueMessage } from "@/lib/backoffice/run";
 import { loadSettings } from "@/lib/backoffice/settings";
-import { CATEGORIES, JOB_KINDS, leadOption, lineSchema, MESSAGE_KINDS, nextOccurrence, newChecklist, optionSchema, PAYMENT_METHODS, totals, usd, type Line } from "@/lib/backoffice/types";
+import { CATEGORIES, JOB_KINDS, leadOption, lineSchema, MESSAGE_KINDS, nextOccurrence, newChecklist, optionSchema, PAYMENT_METHODS, roundMoney, totals, usd, type Line } from "@/lib/backoffice/types";
 
 const uuid = z.string().uuid();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date");
@@ -128,9 +129,9 @@ export async function sendDocument(input: z.input<typeof sendSchema>): Promise<R
     const message = await withSystem(async (tx) => {
       const [d] = v.kind === "estimate"
         ? await tx`select e.id, e.flyra_id, e.number, e.contact_id, e.public_token, e.status, e.total::float as total, 0::float as paid, (e.expires_on < (now() at time zone l.timezone)::date) as past from estimates e join locations l on l.id = e.location_id where e.id = ${v.id} and e.location_id = ${ctx.location.id} for update of e`
-        : await tx`select id, number, contact_id, public_token, status, total::float as total, amount_paid::float as paid, false as past from invoices where id = ${v.id} and location_id = ${ctx.location.id} for update`;
+        : await tx`select id, flyra_id, number, contact_id, public_token, status, total::float as total, amount_paid::float as paid, false as past from invoices where id = ${v.id} and location_id = ${ctx.location.id} for update`;
       if (!d) throw new FlowError("Not found.");
-      if (d.flyra_id) throw new FlowError("This estimate was made in Flyra. Send it from there.");
+      if (d.flyra_id) throw new FlowError(`This ${v.kind} was made in Flyra. Send it from there.`);
       if (["accepted", "declined", "expired", "paid", "void"].includes(d.status)) throw new FlowError(`This ${v.kind} is already ${d.status}.`);
       if (d.past) throw new FlowError("This estimate's expiry date has passed. Pick a later date first.");
       if (v.via !== "link") {
@@ -327,14 +328,24 @@ export async function createInvoice(input: z.input<typeof invoiceSchema>): Promi
   } catch (e) { return fail(e); }
 }
 
-const paymentSchema = z.object({ invoiceId: uuid, amount: z.coerce.number({ message: "Enter an amount" }).gt(0, "Enter an amount").max(1_000_000).transform((n) => Math.round(n * 100) / 100), method: z.enum(keys(PAYMENT_METHODS)), reference: z.string().trim().max(200).default("") });
+const paymentSchema = z.object({ invoiceId: uuid, amount: z.coerce.number({ message: "Enter an amount" }).gt(0, "Enter an amount").max(1_000_000).transform((n) => Math.round(n * 100) / 100), method: z.enum(keys(PAYMENT_METHODS)), reference: z.string().trim().max(200).default(""), key: z.string().uuid().optional() });
 export async function takePayment(input: z.input<typeof paymentSchema>): Promise<Result> {
   try {
     const ctx = await requireAction("billing.edit");
     const v = paymentSchema.parse(input);
     const r = await withSystem(async (tx) => {
-      const [i] = await tx`select 1 from invoices where id = ${v.invoiceId} and location_id = ${ctx.location.id}`;
+      const [i] = await tx`select flyra_id, status, total::float as total, amount_paid::float as paid from invoices where id = ${v.invoiceId} and location_id = ${ctx.location.id} for update`;
       if (!i) throw new FlowError("Invoice not found.");
+      if (i.flyra_id) {
+        if (i.status !== "sent") throw new FlowError("Flyra takes payments only on an invoice that was sent and isn't paid yet.");
+        const left = roundMoney(i.total - i.paid - v.amount);
+        if (left < 0) throw new FlowError(`That is more than the ${usd(i.total - i.paid)} still owed.`);
+        await payInvoice(ctx.location.id, i.flyra_id, { amount: v.amount, method: v.method, reference: v.reference, key: v.key ?? randomUUID() });
+        await tx`update invoices set amount_paid = amount_paid + ${v.amount}, status = case when ${left === 0} then 'paid' else status end, paid_at = case when ${left === 0} then now() end, flyra_pushed_at = now() where id = ${v.invoiceId}`;
+        await tx`insert into audit_log (organization_id, location_id, actor_id, action, entity, entity_id, after)
+          values (${ctx.location.organizationId}, ${ctx.location.id}, ${ctx.userId}, 'payment.record', 'invoice', ${v.invoiceId}, ${tx.json({ amount: v.amount, method: v.method, flyra: true })})`;
+        return { paid: left === 0, left };
+      }
       return recordPayment(tx, { ...v, actor: ctx.userId });
     });
     await refresh(ctx);
@@ -347,8 +358,8 @@ export async function voidInvoice(invoiceId: string): Promise<Result> {
     const ctx = await requireAction("billing.edit");
     const id = uuid.parse(invoiceId);
     await withUser(ctx.userId, async (tx) => {
-      const [r] = await tx`update invoices set status = 'void' where id = ${id} and location_id = ${ctx.location.id} and amount_paid = 0 and status in ('draft', 'sent') returning id`;
-      if (!r) throw new AuthzError("Only an invoice with no payments can be voided.");
+      const [r] = await tx`update invoices set status = 'void' where id = ${id} and location_id = ${ctx.location.id} and flyra_id is null and amount_paid = 0 and status in ('draft', 'sent') returning id`;
+      if (!r) throw new AuthzError("Only an invoice made here, with no payments, can be voided.");
       await audit(tx, ctx, "invoice.void", "invoice", id, {});
     });
     await refresh(ctx);

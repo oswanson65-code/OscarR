@@ -112,7 +112,9 @@ in `integration_secrets`. Code is in `src/lib/flyra/`.
 - **No doubles:** people are matched by phone or email. GoHighLevel's copy of a person or deal wins over Flyra's. Reminders,
   review requests, estimate follow-ups and invoices for records that came from Flyra are left to Flyra.
 - A text to someone who last wrote to the Flyra number goes out from that number. New conversations follow Settings > Booking and messages.
-- Not covered yet: invoices, payments, estimate items, and making estimates in Flyra from here.
+- Invoices come in read-only, apart from **Record payment**, which saves the payment on the Flyra invoice (needs Invoices write on the key). Flyra doesn't publish the form of an invoice row, so amounts are read only from fields named in cents, and the total owed is compared with Flyra's own; a difference is shown on the Flyra card.
+- An invoice without a due date in Flyra is never called overdue. One whose job was cancelled isn't counted as owed.
+- Not covered yet: the list of payments (so "Collected" shows a dash when a location is billed in Flyra), invoice and estimate items, and making or sending estimates and invoices in Flyra from here.
 - The tests run against a stand-in built from Flyra's published API description, not a real account.
 
 ## 5. Steady AI
