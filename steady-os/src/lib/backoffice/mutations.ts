@@ -168,7 +168,7 @@ const flyraOnFor = (locationId: string) => withSystem((tx) => flyraOn(tx, locati
 
 export async function saveJob(input: z.input<typeof jobSchema>): Promise<Result> {
   try {
-    const ctx = await requireAction("jobs.edit");
+    const ctx = await requireAction("jobs.book");
     const v = jobSchema.parse(input);
     const seesPrices = ctx.permissions.has("billing.edit");
     const res = await withUser(ctx.userId, async (tx) => {
@@ -239,9 +239,12 @@ export async function setJobStatus(jobId: string, to: "on_the_way" | "in_progres
     const ctx = await requireAction("jobs.edit");
     const id = uuid.parse(jobId);
     z.enum(["on_the_way", "in_progress", "completed", "cancelled"]).parse(to);
-    const [f] = await withSystem((tx) => tx<{ flyra_id: string | null; status: string; starts_at: Date | null }[]>`select flyra_id, status, starts_at from work_orders where id = ${id} and location_id = ${ctx.location.id}`);
+    if (to === "cancelled" && !ctx.permissions.has("jobs.book")) throw new AuthzError("Ask the office to cancel this job.");
+    // Read as the person, so a job they may not see can't be changed by its address.
+    const [f] = await withUser(ctx.userId, (tx) => tx<{ flyra_id: string | null; status: string; starts_at: Date | null }[]>`select flyra_id, status, starts_at from work_orders where id = ${id} and location_id = ${ctx.location.id}`);
+    if (!f) throw new FlowError("Job not found.");
     // Flyra first: if it refuses, nothing changes here either.
-    if (f?.flyra_id && f.status !== to && !DONE.has(f.status) && !(to === "on_the_way" && !f.starts_at)) {
+    if (f.flyra_id && f.status !== to && !DONE.has(f.status) && !(to === "on_the_way" && !f.starts_at)) {
       await setStatus(ctx.location.id, f.flyra_id, f.status, to);
       await withSystem((tx) => tx`update work_orders set flyra_pushed_at = now() where id = ${id}`);
     }

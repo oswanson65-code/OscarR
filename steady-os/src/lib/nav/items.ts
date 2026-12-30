@@ -4,7 +4,8 @@ export type NavItem = {
   label: string;
   href: string;
   icon: string; // lucide icon name, resolved in the sidebar
-  permission: Permission;
+  /** Left out when everyone who can sign in may open it. */
+  permission?: Permission;
   keywords?: string;
   /** Only for whoever runs the platform, whatever their role in this company. */
   platform?: boolean;
@@ -16,8 +17,9 @@ export const NAV: NavGroup[] = [
   {
     label: "Work",
     items: [
-      { label: "Dashboard", href: "/dashboard", icon: "LayoutDashboard", permission: "dashboard.view", keywords: "metrics kpi revenue executive home" },
-      { label: "Today", href: "/actions", icon: "ListChecks", permission: "actions.view", keywords: "tasks daily action center to do" },
+      { label: "Home", href: "/", icon: "House", keywords: "start today my day" },
+      { label: "Dashboard", href: "/dashboard", icon: "LayoutDashboard", permission: "dashboard.view", keywords: "metrics numbers kpi revenue executive" },
+      { label: "To do", href: "/actions", icon: "ListChecks", permission: "actions.view", keywords: "today tasks daily action center to do" },
       { label: "Schedule", href: "/schedule", icon: "CalendarDays", permission: "jobs.view", keywords: "calendar jobs dispatch installs water test appointments" },
       { label: "Inbox", href: "/conversations", icon: "MessagesSquare", permission: "conversations.view", keywords: "conversations sms texts email" },
       { label: "Leaderboard", href: "/leaderboard", icon: "Trophy", permission: "pipeline.view", keywords: "top sellers sales team technicians" },
@@ -64,7 +66,7 @@ export const NAV: NavGroup[] = [
 
 /** What the Create button offers. */
 export const CREATE: Pick<NavItem, "label" | "href" | "icon" | "permission">[] = [
-  { label: "Job", href: "/jobs/new", icon: "Wrench", permission: "jobs.edit" },
+  { label: "Job", href: "/jobs/new", icon: "Wrench", permission: "jobs.book" },
   { label: "Service plan", href: "/plans?new=1", icon: "Repeat", permission: "billing.edit" },
   { label: "Invoice", href: "/invoices/new", icon: "Receipt", permission: "billing.edit" },
   { label: "Estimate", href: "/estimates/new", icon: "FileText", permission: "billing.edit" },

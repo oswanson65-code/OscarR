@@ -110,7 +110,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
               {data.work.length === 0 && <div className="text-muted">No estimates, jobs or invoices yet.</div>}
               <ul className="space-y-2.5">{data.work.map((w) => <WorkItem key={w.id} w={w} today={data.today} tz={tz} money={ctx.permissions.has("billing.view")} />)}</ul>
               <div className="flex flex-wrap gap-1.5">
-                {([["Estimate", "/estimates/new", "billing.edit"], ["Job", "/jobs/new", "jobs.edit"], ["Invoice", "/invoices/new", "billing.edit"], ["Service plan", "/plans", "billing.edit"]] as const).filter(([, , p]) => ctx.permissions.has(p)).map(([l, href]) => (
+                {([["Estimate", "/estimates/new", "billing.edit"], ["Job", "/jobs/new", "jobs.book"], ["Invoice", "/invoices/new", "billing.edit"], ["Service plan", "/plans", "billing.edit"]] as const).filter(([, , p]) => ctx.permissions.has(p)).map(([l, href]) => (
                   <Link key={l} href={`${href}?contact=${c.id}`} className="rounded-full border px-3 py-1.5 text-[12.5px] font-medium hover:border-primary/50 hover:text-primary">+ {l}</Link>
                 ))}
               </div>

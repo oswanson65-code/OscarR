@@ -40,8 +40,27 @@ describe("row-level security", () => {
     expect(rows).toHaveLength(2);
   });
 
-  it("lets technicians read customer records but not change them", async () => {
-    expect(await withUser(techA, (tx) => tx`select id from contacts`)).toHaveLength(1);
+  it("shows technicians only their own jobs and those customers, and never lets them change a customer", async () => {
+    const [mine, crew, other] = await admin<{ id: string }[]>`insert into contacts (organization_id, location_id, first_name) values (${A.orgId}, ${A.locationId}, 'Mine'), (${A.orgId}, ${A.locationId}, 'Crew'), (${A.orgId}, ${A.locationId}, 'Other') returning id`;
+    // On the team list by email only, as Flyra and GoHighLevel send it.
+    await admin`insert into ghl_users (location_id, ghl_id, name, email) values (${A.locationId}, 'tA', 'Tech A', 'tech-a@test.local'), (${A.locationId}, 'tB', 'Tech B', 'tech-b@test.local')`;
+    const jobs = await admin<{ id: string }[]>`insert into work_orders (location_id, number, kind, title, contact_id, assigned_ghl_user_id, crew) values
+      (${A.locationId}, 9001, 'service', 'mine', ${mine.id}, 'tA', '{}'), (${A.locationId}, 9002, 'service', 'crew', ${crew.id}, 'tB', '{tB,tA}'), (${A.locationId}, 9003, 'service', 'other', ${other.id}, 'tB', '{}') returning id`;
+    await admin`insert into internal_notes (location_id, contact_id, body) values (${A.locationId}, ${mine.id}, 'see'), (${A.locationId}, ${other.id}, 'hidden')`;
+    expect((await withUser(techA, (tx) => tx`select title from work_orders order by title`)).map((r) => r.title)).toEqual(["crew", "mine"]);
+    expect((await withUser(techA, (tx) => tx`select first_name from contacts order by 1`)).map((r) => r.first_name)).toEqual(["Crew", "Mine"]);
+    expect((await withUser(techA, (tx) => tx`select body from internal_notes`)).map((r) => r.body)).toEqual(["see"]);
+    expect(await withUser(techA, (tx) => tx`select id from tasks`)).toHaveLength(0);
+    expect(await withUser(techA, (tx) => tx`update work_orders set notes = 'x' where id = ${jobs[2].id} returning id`)).toHaveLength(0);
+    await expect(withUser(techA, (tx) => tx`insert into work_orders (location_id, number, kind, title) values (${A.locationId}, 9004, 'service', 'new')`)).rejects.toThrow(/row-level security/);
+    // Nobody can become someone else on the team list.
+    await expect(withUser(techA, (tx) => tx`update profiles set email = 'tech-b@test.local' where id = ${techA}`)).rejects.toThrow(/permission denied/);
+    expect(await withUser(managerA, (tx) => tx`select id from work_orders`)).toHaveLength(3);
+    // Taken off the team list, they see nothing.
+    await admin`update ghl_users set active = false where ghl_id = 'tA' and location_id = ${A.locationId}`;
+    expect(await withUser(techA, (tx) => tx`select id from work_orders`)).toHaveLength(0);
+    await admin`delete from work_orders where location_id = ${A.locationId}`;
+    await admin`delete from contacts where id in (${mine.id}, ${crew.id}, ${other.id})`;
     expect(await withUser(techA, (tx) => tx`update contacts set first_name = 'x' returning id`)).toHaveLength(0);
   });
 

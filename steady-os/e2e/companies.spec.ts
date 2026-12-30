@@ -27,6 +27,7 @@ test("adds a company, gives it its own words and fields, and switches back to St
   await expect(page.getByRole("button", { name: "Edit Roof type" })).toBeVisible();
 
   // No page the new company sees mentions Steady, water or GoHighLevel, and every one opens empty rather than breaking.
+  if (await page.getByRole("button", { name: "Show more pages" }).isVisible()) await page.getByRole("button", { name: "Show more pages" }).click();
   const hrefs = await page.locator("nav a[href^='/']").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")!))]);
   expect(hrefs.length).toBeGreaterThan(8);
   const read: string[] = [];

@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { getAppContext, requirePage } from "@/lib/auth/context";
 import { CREATE, NAV } from "@/lib/nav/items";
+import { arrange } from "@/lib/home/kinds";
 import type { Metadata } from "next";
 import { CompanyProvider } from "@/components/company";
 import { FEATURES, say } from "@/lib/company/profile";
@@ -19,7 +20,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const closed = Object.entries(FEATURES).flatMap(([id, f]) => (f.href && !ctx.company.features[id as keyof typeof FEATURES] ? [f.href as string] : []));
   const nav = NAV.map((g) => ({
     label: g.label,
-    items: g.items.filter((i) => (i.platform ? ctx.platformAdmin : ctx.permissions.has(i.permission)) && !closed.includes(i.href)).map((i) => ({ ...i, label: say(i.label, ctx.company), keywords: i.keywords && say(i.keywords, ctx.company) })),
+    items: g.items.filter((i) => (i.platform ? ctx.platformAdmin : !i.permission || ctx.permissions.has(i.permission)) && !closed.includes(i.href)).map((i) => ({ ...i, label: say(i.label, ctx.company), keywords: i.keywords && say(i.keywords, ctx.company) })),
   })).filter((g) => g.items.length > 0);
   const [c] = await withUser(ctx.userId, (tx) => tx<{ notices: number; today: number; inbox: number }[]>`
     select (select count(*) from notifications where read_at is null)::int as notices,
@@ -32,7 +33,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <CompanyProvider company={ctx.company}>
     <Shell
       nav={nav}
-      create={CREATE.filter((c) => ctx.permissions.has(c.permission))}
+      create={CREATE.filter((c) => !c.permission || ctx.permissions.has(c.permission))}
+      daily={arrange(nav, ctx.roles)}
       user={{ email: ctx.email, name: ctx.fullName, roles: ctx.roles }}
       locations={ctx.locations}
       activeLocationId={ctx.location.id}

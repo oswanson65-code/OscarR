@@ -10,7 +10,7 @@ import { leaders } from "@/lib/backoffice/leaderboard";
 import { addDays, agenda, dayName } from "@/lib/backoffice/schedule";
 import { Badge, Card } from "@/components/ui/basic";
 import { cn } from "@/lib/ui/cn";
-import { displayName, inTz, money, relative, requestNow } from "@/lib/server/format";
+import { displayName, inTz, money, relative } from "@/lib/server/format";
 import { AutoRefresh } from "@/components/shell/auto-refresh";
 import { HeroChart, type DayPoint } from "./hero-chart";
 import { RangePicker } from "./range-picker";
@@ -64,16 +64,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const metric = (id: string) => `/dashboard/metric/${id}?from=${d.range.from.toISOString()}&to=${d.range.to.toISOString()}&label=${encodeURIComponent(d.label)}`;
   const keep = Object.entries({ range: sp.range, from: sp.from, to: sp.to }).filter((e): e is [string, string] => !!e[1]);
   const dayLink = (n: number) => `/dashboard?${new URLSearchParams([...keep, ["day", addDays(d.day, n)]])}`;
-  const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(new Date(requestNow())));
-  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const first = ctx.fullName?.trim().split(/\s+/)[0];
   const top = Math.max(1, ...d.board.sales.map((s) => s.sold));
 
   return (
     <div className="space-y-4 md:space-y-5">
       <AutoRefresh seconds={300} />
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-[28px] font-semibold leading-[1.05] tracking-[-0.035em] md:text-[34px]">{greeting}{first ? `, ${first}` : ""}</h1>
+        <h1 className="text-[28px] font-semibold leading-[1.05] tracking-[-0.035em] md:text-[34px]">Dashboard</h1>
         <RangePicker current={d.preset} presets={PRESETS} />
       </div>
 

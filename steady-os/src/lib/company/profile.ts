@@ -55,7 +55,7 @@ export const TEMPLATE_IDS = Object.keys(TEMPLATES) as TemplateId[];
 
 /** Parts of the CRM a company can go without. A switched-off feature takes its permissions away, so its menus, pages and actions all go. */
 export const FEATURES = {
-  jobs: { label: "Jobs and schedule", permissions: ["jobs.view", "jobs.edit"], href: null },
+  jobs: { label: "Jobs and schedule", permissions: ["jobs.view", "jobs.edit", "jobs.book", "jobs.view_all"], href: null },
   billing: { label: "Estimates, invoices, plans and price book", permissions: ["billing.view", "billing.edit"], href: null },
   marketing: { label: "Lead sources and ad spend", permissions: ["marketing.view"], href: null },
   automations: { label: "Follow-up automations", permissions: ["automations.manage"], href: null },

@@ -194,6 +194,10 @@ describe("who can see what", () => {
     const { invoiceId } = await withSystem((tx) => completeJob(tx, job, null));
     const count = (u: string, t: string) => withUser(u, async (tx) => (await tx`select id from ${tx(t)} where location_id = ${loc.locationId}`).length);
     expect([await count(rep, "work_orders"), await count(rep, "estimates"), await count(rep, "invoices")]).toEqual([1, 1, 1]);
+    // A technician sees only the jobs they are on.
+    expect([await count(tech, "work_orders"), await count(tech, "estimates"), await count(tech, "invoices")]).toEqual([0, 0, 0]);
+    await admin`insert into ghl_users (location_id, ghl_id, name, profile_id) values (${loc.locationId}, 'tech_1', 'Tess', ${tech})`;
+    await admin`update work_orders set assigned_ghl_user_id = 'tech_1' where id = ${job}`;
     expect([await count(tech, "work_orders"), await count(tech, "estimates"), await count(tech, "invoices")]).toEqual([1, 0, 0]);
     expect([await count(marketing, "work_orders"), await count(marketing, "invoices")]).toEqual([0, 0]);
     expect([await count(outsider, "work_orders"), await count(outsider, "invoices")]).toEqual([0, 0]);

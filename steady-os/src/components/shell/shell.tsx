@@ -22,6 +22,8 @@ import {
 
 type Props = {
   nav: NavGroup[];
+  /** The pages this person uses every day, and the rest. */
+  daily: { main: NavGroup; more: NavGroup[] };
   create: Pick<NavItem, "label" | "href" | "icon">[];
   user: { email: string; name: string | null; roles: Role[] };
   locations: LocationSummary[];
@@ -54,7 +56,7 @@ function Count({ n, className }: { n: number; className?: string }) {
   );
 }
 
-export function Shell({ nav, create, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, children }: Props) {
+export function Shell({ nav, daily, create, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, children }: Props) {
   const { company, t } = useCompany();
   const [aiOpen, setAiOpen] = useState(false);
   const collapsed = useSyncExternalStore(subscribeSidebar, () => localStorage.getItem(SIDEBAR_KEY) === "collapsed", () => false);
@@ -93,9 +95,11 @@ export function Shell({ nav, create, user, locations, activeLocationId, brand, u
 
   const brandStyle = { "--brand": brand.primaryColor, "--brand-accent": brand.accentColor } as React.CSSProperties;
 
-  const flat = nav.flatMap((g) => g.items);
-  const tabs = ["/actions", "/schedule", "/conversations", "/leads"].map((h) => flat.find((i) => i.href === h)).filter((i) => i !== undefined);
-  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
+  const tabs = daily.main.items.slice(0, 4);
+  const isActive = (href: string) => pathname === href || (href !== "/" && pathname.startsWith(href + "/"));
+  const inMore = daily.more.some((g) => g.items.some((i) => isActive(i.href)));
+  const [more, setMore] = useState(false);
+  const showMore = more || inMore;
 
   const sidebar = (isMobile: boolean) => {
     const wide = !collapsed || isMobile;
@@ -118,9 +122,9 @@ export function Shell({ nav, create, user, locations, activeLocationId, brand, u
         {wide && <LocationSwitcher locations={locations} activeId={activeLocationId} />}
         {create.length > 0 && <CreateMenu items={create} wide={wide} onPick={() => setMobileOpen(false)} />}
         <div className="flex-1 overflow-y-auto px-3 pb-3 pt-1">
-          {nav.map((g) => (
+          {[daily.main, ...(showMore ? daily.more : [])].map((g) => (
             <div key={g.label} className="mb-4">
-              {wide && <div className="px-2.5 pb-1.5 text-[11.5px] font-medium text-muted/80">{g.label}</div>}
+              {wide && g.label && <div className="px-2.5 pb-1.5 text-[11.5px] font-medium text-muted/80">{g.label}</div>}
               <ul className="space-y-0.5">
                 {g.items.map((item) => {
                   const active = isActive(item.href);
@@ -146,6 +150,11 @@ export function Shell({ nav, create, user, locations, activeLocationId, brand, u
               </ul>
             </div>
           ))}
+          {daily.more.length > 0 && !inMore && (
+            <button onClick={() => setMore(!more)} aria-expanded={more} aria-label={more ? "Show fewer pages" : "Show more pages"} className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted hover:bg-surface-muted hover:text-foreground", !wide && "justify-center px-0")}>
+              <ChevronsUpDown className="size-4" aria-hidden />{wide && (more ? "Fewer pages" : "More pages")}
+            </button>
+          )}
         </div>
         {!isMobile && (
           <button
