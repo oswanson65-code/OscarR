@@ -33,6 +33,11 @@ describe("starter library", () => {
 describe("sales call", () => {
   const answers = STARTER.filter((d) => d.kind === "answer").map((d) => ({ id: d.slug, slug: d.slug, title: d.title, data: d.data, status: "approved", related: null })) as Answer[];
   it.each([["That is too expensive", "too-expensive"], ["too expensive", "too-expensive"], ["husband", "talk-to-spouse"], ["I need to talk to my spouse", "talk-to-spouse"], ["another quote", "another-quote"], ["buy one online", "buy-online"], ["amazon", "buy-online"], ["think about it", "think-about-it"], ["why should I choose steady", "why-steady"], ["come test my water", "come-test-water"], ["already treated", "already-treated"], ["why is your system cheaper", "why-cheaper"], ["need a softener", "need-softener"], ["monthly payments", "financing"], ["pfas", "pfas"]])("finds “%s”", (q, slug) => expect(matchAnswers(answers, q)[0]?.slug).toBe(slug));
+  it.each([["5", "3", "one", false, "combo"], ["5", "3", "two", false, "combo"], ["6", "2", "one", true, "combo"], ["2", "4", "two", true, "combo"], ["4", "7", "two", true, "combo"], ["4", "8", "two", true, "dual"]])("%s people, %s baths, %s tank space: XL is %s, %s", (people, baths, space, xl, id) => {
+    const r = recommend({ src: "city", town: "Charlotte", confirmed: true, want: ["spots", "taste"], hard: "4", hardUnit: "grains", people, baths, drain: "yes", power: "yes", space: space as "one" }, NOW);
+    expect(r.checks.some((c) => c.includes("XL size"))).toBe(xl);
+    expect(r.items.map((i) => i.id)).toEqual([id]); expect(r.outcome).toBe(xl ? "review" : "ready");
+  });
   it("says nothing matched instead of guessing", () => expect(matchAnswers(answers, "do you fix roofs")).toEqual([]));
 
   it("won’t name equipment for a well with existing equipment and no lab results", () => {
@@ -43,6 +48,8 @@ describe("sales call", () => {
   it("stops for bacteria, high nitrate and an old report", () => {
     const well = { src: "well", want: ["iron"], hard: "10", hardUnit: "grains", lab, labDate: "2026-11-01", coli: "absent", ...home } as const;
     expect(recommend({ ...well, want: ["iron"] }, NOW)).toMatchObject({ outcome: "review", items: [{ id: "well" }] });
+    expect(recommend({ ...well, want: ["iron"], lab: { ...lab, iron: "7" } }, NOW)).toMatchObject({ outcome: "review", items: [{ id: "well" }] });
+    expect(recommend({ ...well, want: ["iron"], lab: { ...lab, iron: "7.1" } }, NOW)).toMatchObject({ outcome: "review", items: [{ id: "iron" }] });
     expect(recommend({ ...well, want: ["iron"], coli: "present" }, NOW)).toMatchObject({ outcome: "review", stop: true, items: [] });
     expect(recommend({ ...well, want: ["iron"], lab: { ...lab, nitrate: "12" } }, NOW)).toMatchObject({ stop: true, items: [] });
     expect(recommend({ ...well, want: ["iron"], labDate: "2025-06-01" }, NOW)).toMatchObject({ outcome: "testing", items: [] });
