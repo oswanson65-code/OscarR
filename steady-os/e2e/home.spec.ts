@@ -63,7 +63,7 @@ test("every role has a home that fits a phone", async ({ page }) => {
   for (const role of ["owner", "executive-admin", "location-manager", "marketing-manager", "sales-rep", "appointment-setter", "technician", "customer-service", "accountant"]) {
     await page.context().clearCookies();
     await signIn(page, role);
-    await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Hi, / })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), role).toBeLessThanOrEqual(0);
     await page.goto("/today");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${role} today`).toBeLessThanOrEqual(0);

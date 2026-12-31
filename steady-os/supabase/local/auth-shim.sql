@@ -47,3 +47,7 @@ grant usage on schema public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to authenticated, service_role;
 alter default privileges in schema public grant all on sequences to authenticated, service_role;
 alter default privileges in schema public grant execute on functions to authenticated, service_role;
+
+-- Supabase makes accounts through its admin API. Locally the invitation page adds the row itself, as the service role.
+grant usage on schema auth to service_role;
+grant select, insert on auth.users to service_role;

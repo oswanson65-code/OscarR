@@ -7,7 +7,7 @@ export default function Forbidden() {
     <EmptyState
       title="You do not have access to this page"
       body="Your role does not include this module. Ask an owner if you need it."
-      action={<Button asChild variant="secondary"><Link href="/actions">Go to your action center</Link></Button>}
+      action={<Button asChild variant="secondary"><Link href="/">Back to Home</Link></Button>}
     />
   );
 }

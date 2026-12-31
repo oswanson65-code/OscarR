@@ -12,9 +12,9 @@ import { acknowledge, answerQuestion, assign, complete, decide, keep, loadStarte
 import type { Quiz, Step } from "@/lib/hq/types";
 import { cn } from "@/lib/ui/cn";
 
-export function StarterButton() {
+export function StarterButton({ again = false }: { again?: boolean }) {
   const { pending, run } = useRun();
-  return <Button disabled={pending} onClick={() => run(loadStarter)}>{pending ? "Adding…" : "Add the starter library"}</Button>;
+  return <Button variant={again ? "secondary" : "primary"} disabled={pending} onClick={() => run(loadStarter)}>{pending ? "Adding…" : again ? "Get new starter documents" : "Add the starter library"}</Button>;
 }
 export function SaveButton({ id, saved }: { id: string; saved: boolean }) {
   const { pending, run } = useRun();
@@ -131,7 +131,7 @@ export function AnswerForm({ id }: { id: string }) {
 export function AskManagement({ question }: { question: string }) {
   const { pending, run } = useRun();
   const [v, set] = useState(question), [sent, setSent] = useState(false);
-  if (sent) return <p role="status" className="flex items-center gap-2 text-[14px]"><Check className="size-4 text-success" /> Sent to management. The answer will show under My work.</p>;
+  if (sent) return <p role="status" className="flex items-center gap-2 text-[14px]"><Check className="size-4 text-success" /> Sent to management. The answer will show under My account.</p>;
   return (
     <div className="flex flex-col gap-2 sm:flex-row"><Input aria-label="Your question for management" value={v} onChange={(e) => set(e.target.value)} />
       <Button variant="secondary" disabled={pending || v.trim().length < 3} onClick={() => run(() => saveWork({ kind: "question", title: v }), () => setSent(true))}><CircleHelp /> Send to management</Button></div>

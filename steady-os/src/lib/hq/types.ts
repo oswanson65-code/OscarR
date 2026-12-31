@@ -54,9 +54,13 @@ export type Data = {
   install?: string[]; upkeep?: string[]; warranty?: string; issues?: string[];
   // role guides
   for?: Role; reports_to?: string; duties?: string[]; recurring?: string[]; decides?: string[]; measures?: string[];
+  /** On files and videos: which products they are about, by product id. On anything still waiting for its file: words that file's name will have. */
+  products?: string[]; slot?: string;
   // launch plans
   phases?: { name: string; steps: LaunchStep[] }[];
 };
+/** What Google Drive says about a file. state: ok, changed since someone last checked it, or missing from Drive. */
+export type DriveInfo = { mime: string; name: string; size: number | null; modified: string | null; md5: string | null; path: string[]; folder: string | null; state: "ok" | "changed" | "missing"; link?: boolean };
 export type LaunchStep = { id: string; t: string; how?: string; must?: boolean; approve?: boolean; after?: string[]; docs?: string[]; day?: number };
 
 export type LinkRef = { to: string; rel?: "related" | "lesson"; section?: string };
@@ -70,7 +74,7 @@ export type Item = {
   id: string; slug: string; kind: Kind; title: string; summary: string; body: string; data: Data; department: Dept; tags: string[]; audience: Role[]; level: Level;
   status: Status; version: number; requires_ack: boolean; ack_version: number; owner_id: string | null; source_kind: SourceKind; source_url: string | null;
   file_name: string | null; file_type: string | null; file_size: number | null; review_days: number | null; reviewed_at: Date | null; updated_at: Date;
-  location_id: string | null; base_id: string | null; created_by: string | null;
+  location_id: string | null; base_id: string | null; created_by: string | null; drive_id: string | null; drive: DriveInfo | null;
 };
 export type ItemRow = Pick<Item, "id" | "slug" | "kind" | "title" | "summary" | "department" | "status" | "level" | "updated_at" | "reviewed_at" | "review_days" | "location_id"> & { saved: boolean };
 
@@ -88,7 +92,9 @@ export const FILE_TYPES: Record<string, string> = {
 export const fileType = (name: string) => FILE_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? null;
 /** Supabase's free plan refuses anything larger. */
 export const MAX_FILE = 50 * 1024 * 1024;
-export const size = (n: number | null) => (!n ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+/** Larger videos play in Google's own player. Sending them through the app would be slow and costly. */
+export const PROXY_MAX = 500 * 1024 * 1024;
+export const size = (n: number | null) => (!n ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
 
 /** The address to show inside the page for a video or Drive file, or null when it can only be opened. */
 export function embed(url: string | null): string | null {
@@ -107,3 +113,9 @@ export function embed(url: string | null): string | null {
   return null;
 }
 export const isDrive = (url: string | null) => /^https:\/\/(drive|docs)\.google\.com\//.test(url ?? "");
+/** The file or folder id inside a Google Drive address. */
+export function driveRef(url: string | null | undefined): { id: string; folder: boolean } | null {
+  if (!isDrive(url ?? null)) return null;
+  const m = url!.match(/\/(?:file|document|presentation|spreadsheets|drive(?:\/u\/\d+)?)\/(d|folders)\/([\w-]{15,})/) ?? url!.match(/[?&](id)=([\w-]{15,})/);
+  return m ? { id: m[2], folder: m[1] === "folders" } : null;
+}

@@ -22,19 +22,34 @@ export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   owner: "Owner",
-  executive_admin: "Executive administrator",
+  executive_admin: "Administrator",
   location_manager: "Operations manager",
-  marketing_manager: "Marketing manager",
-  sales_rep: "Sales representative",
+  marketing_manager: "Marketing",
+  sales_rep: "Sales representative / VA",
   appointment_setter: "Appointment setter",
-  technician: "Plumber or technician",
+  technician: "Employee installer",
   customer_service: "Customer care",
   accountant: "Accountant",
   general_manager: "General manager",
-  employee: "Employee",
-  subcontractor: "Subcontracted plumber",
+  employee: "Custom role",
+  subcontractor: "Installer / plumber",
   trainee: "Trainee",
 };
+
+/** The roles offered when adding someone, and what each one is for. The rest exist for people who already have them. */
+export const HIRE_ROLES: [Role, string][] = [
+  ["subcontractor", "Installs systems. Sees installer training and field resources only."],
+  ["sales_rep", "Sales training, scripts and the live call sheet."],
+  ["location_manager", "Runs jobs and trains installers at a location."],
+  ["general_manager", "Runs a location, its people and its training."],
+  ["marketing_manager", "Marketing resources. Can write drafts."],
+  ["executive_admin", "Everything except the founder workspace."],
+  ["owner", "Everything."],
+  ["employee", "General resources, plus the permissions you tick."],
+];
+/** Extra things one person may do on top of their role. The database checks the same list. */
+export const EXTRAS = { "hq.edit": "Write and suggest resources", "hq.approve": "Publish for their location", "hq.manage": "Assign and sign off training" } as const;
+export type Extra = keyof typeof EXTRAS;
 
 export const PERMISSIONS = [
   "dashboard.view",
@@ -72,6 +87,7 @@ export const PERMISSIONS = [
   "hq.standards",
   "hq.manage",
   "hq.founder",
+  "hq.people",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -94,15 +110,15 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: [
     "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
     "integrations.manage", "settings.manage", "users.manage", "audit.view", "ai.use", "ai.approve", "automations.manage", ...BACK_OFFICE,
-    ...HQ_MANAGER, "hq.standards", "hq.founder",
+    ...HQ_MANAGER, "hq.standards", "hq.founder", "hq.people",
   ],
   executive_admin: [
     "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
     "integrations.manage", "settings.manage", "audit.view", "ai.use", "ai.approve", "automations.manage", ...BACK_OFFICE,
-    ...HQ_MANAGER, "hq.standards",
+    ...HQ_MANAGER, "hq.standards", "hq.people",
   ],
   location_manager: MANAGER,
-  general_manager: MANAGER,
+  general_manager: [...MANAGER, "hq.people"],
   employee: ["hq.view", "ai.use"],
   trainee: ["hq.view", "ai.use"],
   // Only documents that name subcontractors. No customers, jobs or company figures.
@@ -125,4 +141,12 @@ export function permissionsFor(roles: readonly Role[]): Set<Permission> {
   const out = new Set<Permission>();
   for (const r of roles) for (const p of ROLE_PERMISSIONS[r]) out.add(p);
   return out;
+}
+
+/** The roles this person may hand out. hq_may_give() is the same rule in the database. */
+export function giveable(roles: readonly Role[]): Role[] {
+  const all = HIRE_ROLES.map(([r]) => r);
+  if (roles.includes("owner")) return all;
+  if (roles.includes("executive_admin")) return all.filter((r) => r !== "owner" && r !== "executive_admin");
+  return roles.includes("general_manager") ? all.filter((r) => !["owner", "executive_admin", "general_manager"].includes(r)) : [];
 }

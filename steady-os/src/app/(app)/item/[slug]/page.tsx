@@ -1,18 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, ArrowRight, Download, ExternalLink, Pencil } from "lucide-react";
+import { ArrowLeft, ArrowRight, Pencil } from "lucide-react";
 import { requirePage } from "@/lib/auth/context";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { withUser } from "@/lib/db";
 import { courses, getItem, here, people, seen } from "@/lib/hq/data";
-import { DEPTS, embed, hrefFor, isDrive, KINDS, LEVELS, size, SOURCES, type Data, type Item, type Kind, type Status } from "@/lib/hq/types";
+import { DEPTS, hrefFor, KINDS, LEVELS, SOURCES, type Data, type Kind, type Status } from "@/lib/hq/types";
 import { AckBar, AskManagement, AssignForm, Finish, NoteBox, SaveButton, StatusButtons, Steps } from "@/components/hq/actions";
-import { Block, longDay, Markdown, Row, Rows, StatusBadge } from "@/components/hq/parts";
+import { Block, longDay, Markdown, None, Row, Rows, StatusBadge } from "@/components/hq/parts";
+import { Preview } from "@/components/hq/preview";
+import { driveState } from "@/lib/hq/drive";
 import { Badge } from "@/components/ui/basic";
 import { Button } from "@/components/ui/button";
 
 type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ course?: string; v?: string }> };
+export const maxDuration = 60;
 export async function generateMetadata({ params }: P): Promise<Metadata> {
   const ctx = await requirePage("hq.view"), { slug } = await params;
   return { title: (await withUser(ctx.userId, (tx) => getItem(tx, ctx, slug)))?.title ?? "Not found" };
@@ -33,23 +36,6 @@ function Details({ kind, d }: { kind: Kind; d: Data }) {
     {(d.role || d.when) && <div className="grid gap-4 sm:grid-cols-2"><Text label="Who does it">{d.role}</Text><Text label="When">{d.when}</Text></div>}
     <List label="What you need" items={d.resources} />{!!d.steps?.length && <Steps steps={d.steps} />}
     <List label="It’s finished when" items={d.done} /><List label="Common mistakes" items={d.mistakes} /><List label="Exceptions" items={d.exceptions} /><Text label="When to escalate, and to whom">{d.escalate}</Text></>;
-}
-
-function Preview({ i, version }: { i: Pick<Item, "id" | "title" | "file_name" | "file_type" | "file_size" | "source_url">; version?: string }) {
-  const at = `/api/hq/file/${i.id}?${version ? `version=${version}&` : ""}`, t = i.file_type ?? "", web = embed(i.source_url);
-  return (
-    <div className="space-y-3">
-      {t === "application/pdf" ? <iframe src={at} title={i.title} className="h-[70vh] w-full rounded-lg border" /> : t.startsWith("image/") && t !== "image/heic" ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={at} alt={i.title} className="max-h-[70vh] rounded-lg border" />) : t.startsWith("video/") ? <video src={at} controls playsInline className="max-h-[70vh] w-full rounded-lg bg-black" /> : t.startsWith("audio/") ? <audio src={at} controls className="w-full" /> : null}
-      {web && <iframe src={web} title={i.title} allow="fullscreen; picture-in-picture" allowFullScreen className="aspect-video w-full rounded-lg border" />}
-      <div className="flex flex-wrap items-center gap-2">
-        {i.file_name && <><Button asChild variant="secondary"><a href={at} target="_blank" rel="noreferrer"><ExternalLink /> Open</a></Button><Button asChild variant="secondary"><a href={`${at}download`}><Download /> Download</a></Button><span className="text-[13px] text-muted">{i.file_name}, {size(i.file_size)}</span></>}
-        {i.source_url && <Button asChild variant="secondary"><a href={i.source_url} target="_blank" rel="noreferrer"><ExternalLink /> {isDrive(i.source_url) ? "Open in Google Drive" : i.file_name ? "Source" : "Open link"}</a></Button>}
-      </div>
-      {isDrive(i.source_url) && <p className="text-[13px] text-muted">This stays in Google Drive, so people also need access there to open it.</p>}
-    </div>
-  );
 }
 
 export default async function ItemPage({ params, searchParams }: P) {
@@ -73,11 +59,12 @@ export default async function ItemPage({ params, searchParams }: P) {
     ]);
     const readers = i.requires_ack && ctx.permissions.has("hq.manage") && i.status === "approved" ? await tx<{ id: string; name: string; version: number | null }[]>`select * from hq_readers(${i.id})` : [];
     const lessons = i.kind === "lesson" && !sp.course ? await tx<{ slug: string }[]>`select i.slug from hq_links k join hq_items i on i.id = k.from_id where k.to_id = ${i.id} and k.rel = 'lesson' and i.kind = 'course' and ${here(tx, ctx)} order by i.title limit 1` : [];
+    const files = i.kind === "product" ? await tx<{ id: string; slug: string; kind: Kind; title: string; status: Status; category: string | null }[]>`select i.id, i.slug, i.kind, i.title, i.status, i.data->>'category' as category from hq_items i where ${here(tx, ctx)} and i.kind in ('file', 'video', 'link') and i.status <> 'archived' and i.data->'products' ? ${i.data.id ?? i.slug} order by i.data->>'category', i.title` : [];
     await seen(tx, ctx, i.id);
-    return { i, mine, related, used, m, versions, owner: owner[0]?.name, course: course[0], base: base[0], team, readers, lessons };
+    return { i, mine, related, used, m, versions, owner: owner[0]?.name, course: course[0], base: base[0], team, readers, lessons, files };
   });
   if (!d) notFound();
-  const { i, course } = d;
+  const { i, course } = d, connected = !!i.drive_id && (await driveState(ctx.organization.id)).on;
   if (i.kind === "course") redirect(`/learn/${i.slug}`);
   const old = d.versions.find((v) => v.id === sp.v && v.content), shown = old ? { ...i, ...old.content, data: old.content.data ?? {} } : i;
   const edit = ctx.permissions.has("hq.edit"), local = !!i.location_id;
@@ -99,16 +86,17 @@ export default async function ItemPage({ params, searchParams }: P) {
       {i.status !== "approved" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/5 px-4 py-3"><p className="text-[14px]">{i.status === "archived" ? "Archived. Employees can’t see it." : "Not approved yet. Employees can’t see it."}</p>{canApprove && <StatusButtons id={i.id} status={i.status} />}</div>}
       {d.base && <p className="text-[14px]">{i.base_id ? "This replaces the company version here: " : `${ctx.location.name} has its own version: `}<Link href={`/item/${d.base.slug}`} className="text-primary hover:underline">{d.base.title}</Link></p>}
       {late && !old && <AckBar id={i.id} again={!!d.m?.ack_version} />}
-      {(shown.file_name || shown.source_url && ["file", "video", "link"].includes(i.kind)) && <Preview i={{ ...shown, id: i.id, file_type: shown.file_type }} version={old?.id} />}
-      {i.kind === "lesson" && !shown.file_name && embed(shown.source_url) && <Preview i={{ ...shown, id: i.id }} />}
+      {(shown.file_name || (shown.source_url && ["file", "video", "link", "lesson"].includes(i.kind) && !(i.kind === "lesson" && ["public", "manufacturer"].includes(i.source_kind) && !i.data.slot))) && <Preview i={{ ...shown, id: i.id, slug: i.slug, file_type: shown.file_type }} version={old?.id} connected={connected} edit={edit} />}
+      {i.data.slot && !shown.file_name && !shown.source_url && <p className="rounded-xl border px-4 py-3 text-[14.5px] text-muted">{edit ? <>The {i.kind === "file" ? "file" : "video"} hasn’t been added yet. <Link href={`/item/${i.slug}/edit`} className="text-primary hover:underline">Add it here</Link>, or bring it in from Google Drive and it lands here by itself.</> : `The ${i.kind === "file" ? "file" : "video"} for this hasn’t been added yet.`}</p>}
       {i.kind === "lesson" ? <>{shown.body && <Markdown>{shown.body}</Markdown>}<Text label="Practice">{shown.data.practice}</Text></> : <><Details kind={i.kind} d={shown.data} />{shown.body && <Markdown>{shown.body}</Markdown>}</>}
       {lesson && !old && i.status === "approved" && <section className="border-t pt-6"><h2 className="mb-4 text-[17px] font-semibold">{i.data.quiz?.length ? "Check yourself" : "Finished?"}</h2>
         <Finish key={i.id} id={i.id} quiz={i.data.quiz ?? []} passed={!!d.m?.passed_at} practical={!!i.data.practical} signedOff={!!d.m?.signoff_at} next={after ? { href: `/item/${after.slug}?course=${course.slug}`, label: `Next: ${after.title}` } : course ? { href: `/learn/${course.slug}`, label: "Back to the course" } : d.lessons[0] ? { href: `/learn/${d.lessons[0].slug}`, label: "Open the course" } : null} /></section>}
+      {i.kind === "product" && (d.files.length > 0 || edit) && <Block title="Videos, manuals and brochures">{d.files.length === 0 ? <None>None are linked to this product yet.</None> : <Rows>{d.files.map((r) => <Row key={r.id} href={hrefFor(r)} icon={KINDS[r.kind].icon} title={r.title} detail={r.category ?? KINDS[r.kind].label} right={<StatusBadge status={r.status} />} />)}</Rows>}</Block>}
       {d.related.length > 0 && <Block title="Related"><Rows>{d.related.map((r) => <Row key={r.id} href={hrefFor(r)} icon={KINDS[r.kind].icon} title={r.title} detail={KINDS[r.kind].label} right={<StatusBadge status={r.status} />} />)}</Rows></Block>}
       <NoteBox key={`n${i.id}`} id={i.id} note={d.mine?.note ?? ""} />
       <footer className="space-y-4 border-t pt-4 text-[13px] text-muted">
         <p>{[`Version ${i.version}`, i.reviewed_at && `reviewed ${longDay(i.reviewed_at)}`, reviewBy && `next review ${longDay(reviewBy)}`, d.owner && `owner ${d.owner}`].filter(Boolean).join(" · ")}<br />
-          Source: {SOURCES[i.source_kind]}{i.source_url && !["file", "video", "link"].includes(i.kind) && <>, <a href={i.source_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">open it <ArrowRight className="inline size-3" /></a></>}{d.m?.ack_at && !late && <><br />You confirmed it on {longDay(d.m.ack_at)}</>}</p>
+          Source: {SOURCES[i.source_kind]}{i.source_url && !i.data.slot && !["file", "video", "link"].includes(i.kind) && <>, <a href={i.source_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">open it <ArrowRight className="inline size-3" /></a></>}{d.m?.ack_at && !late && <><br />You confirmed it on {longDay(d.m.ack_at)}</>}</p>
         {!edit && <details><summary className="cursor-pointer py-1">Suggest a change</summary><div className="mt-2"><AskManagement question={`Change to “${i.title}”`} /></div></details>}
         {edit && <>
           <p>For {i.level !== "team" ? LEVELS[i.level].toLowerCase() : i.audience.length ? i.audience.map((r) => ROLE_LABELS[r].toLowerCase()).join(", ") : "every employee, not subcontractors"}</p>

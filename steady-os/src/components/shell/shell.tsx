@@ -5,10 +5,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useTheme } from "next-themes";
 import { DropdownMenu, Popover } from "radix-ui";
-import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, Building2, X, MapPin, Check, Sparkles, Maximize2, Plus, CircleHelp } from "lucide-react";
+import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, Building2, X, MapPin, Check, Sparkles, Maximize2, Plus, CircleHelp, ExternalLink, Bookmark, Clock, Lightbulb, UserRound } from "lucide-react";
 import { useCompany } from "@/components/company";
 import { Chat } from "@/components/ai/chat";
-import type { NavGroup, NavItem } from "@/lib/nav/items";
+import { FLYRA, type NavGroup, type NavItem } from "@/lib/nav/items";
 import type { LocationSummary, Brand } from "@/lib/auth/context";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { cn } from "@/lib/ui/cn";
@@ -35,6 +35,9 @@ type Props = {
   aiEnabled?: boolean;
   /** Steady HQ is on: search covers company knowledge first and Ask Steady always has a page. */
   hq?: boolean;
+  /** Shows the Add Resource button. */
+  add?: boolean;
+  founder?: boolean;
   children: React.ReactNode;
 };
 
@@ -58,7 +61,10 @@ function Count({ n, className }: { n: number; className?: string }) {
   );
 }
 
-export function Shell({ nav, daily, create, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, hq = false, children }: Props) {
+/** Names that don't fit under a thumb-bar icon. */
+const SHORT: Record<string, string> = { "Cheat Sheets": "Sheets", "Resource Library": "Library" };
+
+export function Shell({ nav, daily, create, user, locations, activeLocationId, brand, unread, counts = {}, aiEnabled = false, hq = false, add = false, founder = false, children }: Props) {
   const { company, t } = useCompany();
   const [aiOpen, setAiOpen] = useState(false);
   const collapsed = useSyncExternalStore(subscribeSidebar, () => localStorage.getItem(SIDEBAR_KEY) === "collapsed", () => false);
@@ -122,6 +128,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
           )}
         </div>
         {wide && <LocationSwitcher locations={locations} activeId={activeLocationId} />}
+        {add && <div className={cn("px-3 pb-3", !wide && "flex justify-center px-0")}><Link href="/library/new" aria-label="Add Resource" className={cn("flex h-10 items-center justify-center gap-2 rounded-xl bg-primary text-[13.5px] font-medium text-primary-foreground transition-colors hover:bg-primary-strong", wide ? "w-full" : "w-10")}><Plus className="size-4" />{wide && "Add Resource"}</Link></div>}
         {create.length > 0 && <CreateMenu items={create} wide={wide} onPick={() => setMobileOpen(false)} />}
         <div className="flex-1 overflow-y-auto px-3 pb-3 pt-1">
           {[daily.main, ...(daily.extra ?? []), ...(showMore ? daily.more : [])].map((g) => (
@@ -154,10 +161,11 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
           ))}
           {daily.more.length > 0 && !inMore && (
             <button onClick={() => setMore(!more)} aria-expanded={more} aria-label={more ? "Show fewer pages" : "Show more pages"} className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted hover:bg-surface-muted hover:text-foreground", !wide && "justify-center px-0")}>
-              <ChevronsUpDown className="size-4" aria-hidden />{wide && (more ? "Fewer pages" : hq ? "Customers, jobs and money" : "More pages")}
+              <ChevronsUpDown className="size-4" aria-hidden />{wide && (more ? "Fewer pages" : "More pages")}
             </button>
           )}
         </div>
+        {hq && <a href={FLYRA} target="_blank" rel="noreferrer" title={wide ? undefined : "Open Flyra"} className={cn("mx-3 mb-2 flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] text-foreground/75 hover:bg-surface-muted hover:text-foreground", !wide && "justify-center px-0")}><ExternalLink className="size-[17px] shrink-0 text-muted" aria-hidden />{wide ? "Open Flyra" : <span className="sr-only">Open Flyra</span>}</a>}
         {!isMobile && (
           <button
             onClick={toggle}
@@ -191,7 +199,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
             className="hidden h-10 w-full max-w-md items-center gap-2.5 rounded-lg border bg-surface px-4 text-[13.5px] text-muted transition-colors hover:border-primary/40 md:flex"
           >
             <Search className="size-4" />
-            <span>{hq ? "Search procedures, answers, files, customers" : "Search customers, jobs, invoices or pages"}</span>
+            <span>{hq ? "Search training, procedures, files and answers" : "Search customers, jobs, invoices or pages"}</span>
             <kbd className="ml-auto rounded-md border bg-surface-muted px-1.5 py-0.5 font-sans text-[11px]">⌘K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-0.5 sm:gap-1">
@@ -215,7 +223,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
             )}
             <ThemeToggle />
             <Notifications initialUnread={unread} locations={locations} activeId={activeLocationId} />
-            <UserMenu user={user} />
+            <UserMenu user={user} hq={hq} founder={founder} />
           </div>
         </header>
         <main id="main" className="mx-auto w-full max-w-[1360px] flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-10">{children}</main>
@@ -230,7 +238,7 @@ export function Shell({ nav, daily, create, user, locations, activeLocationId, b
                 <NavIcon name={tab.icon} className="size-5" />
                 {counts[tab.href] > 0 && <Count n={counts[tab.href]} className="absolute -right-3.5 -top-1.5" />}
               </span>
-              <span className="truncate">{tab.label}</span>
+              <span className="max-w-full truncate">{SHORT[tab.label] ?? tab.label}</span>
             </Link>
           );
         })}
@@ -400,7 +408,9 @@ function Notifications({ initialUnread, locations, activeId }: { initialUnread: 
   );
 }
 
-function UserMenu({ user }: { user: Props["user"] }) {
+function UserMenu({ user, hq, founder }: { user: Props["user"]; hq: boolean; founder: boolean }) {
+  const router = useRouter();
+  const links = hq ? ([["My account", "/account", UserRound], ["Saved resources", "/library?show=saved", Bookmark], ["Recently viewed", "/library?show=recent", Clock], ...(founder ? [["Founder workspace", "/founder", Lightbulb] as const] : [])] as const) : [];
   const initials = (user.name ?? user.email).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 2).map((s) => s[0]?.toUpperCase()).join("");
   return (
     <DropdownMenu.Root>
@@ -415,6 +425,8 @@ function UserMenu({ user }: { user: Props["user"] }) {
             <div className="mt-1 text-[11.5px] text-muted">{user.roles.map((r) => ROLE_LABELS[r]).join(", ")}</div>
           </div>
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
+          {links.map(([l, h, I]) => <DropdownMenu.Item key={h} onSelect={() => router.push(h)} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-surface-muted"><I className="size-4 text-muted" /> {l}</DropdownMenu.Item>)}
+          {links.length > 0 && <DropdownMenu.Separator className="my-1 h-px bg-border" />}
           <DropdownMenu.Item onSelect={() => signOut()} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-surface-muted">
             <LogOut className="size-4" /> Sign out
           </DropdownMenu.Item>

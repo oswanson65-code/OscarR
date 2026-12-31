@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { getAppContext, requirePage } from "@/lib/auth/context";
-import { CREATE, HQ_CREATE, HQ_NAV, hqMain, NAV } from "@/lib/nav/items";
+import { CREATE, HQ_ADMIN, hqMain, NAV } from "@/lib/nav/items";
 import { arrange, homesFor } from "@/lib/home/kinds";
 import type { Metadata } from "next";
 import { CompanyProvider } from "@/components/company";
@@ -25,32 +25,30 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     items: g.items.filter((i) => (i.platform ? ctx.platformAdmin : !i.permission || ctx.permissions.has(i.permission)) && !closed.includes(i.href)).map((i) => ({ ...i, label: say(i.label, ctx.company), keywords: i.keywords && say(i.keywords, ctx.company) })),
   })).filter((g) => g.items.length > 0);
   const may = (i: { permission?: Parameters<typeof ctx.permissions.has>[0] }) => !i.permission || ctx.permissions.has(i.permission);
-  const headquarters = hq ? { main: { label: "", items: hqMain(ctx.roles).filter(may) }, manage: { label: "Manage", items: HQ_NAV.manage.filter(may) } } : null;
-  const settings = nav.flatMap((g) => g.items).filter((i) => i.href === "/settings");
-  const daily = headquarters
-    ? { main: headquarters.main, extra: [{ ...headquarters.manage, items: [...headquarters.manage.items, ...settings] }].filter((g) => g.items.length), more: nav.map((g) => ({ ...g, items: g.items.filter((i) => i.href !== "/settings") })).filter((g) => g.items.length) }
-    : arrange(nav, ctx.roles);
-  const [c] = await withUser(ctx.userId, (tx) => tx<{ notices: number; today: number; inbox: number; work: number; review: number }[]>`
-    select (select count(*) from notifications where read_at is null)::int as notices,
+  const headquarters = hq ? { main: { label: "", items: hqMain(ctx.roles).filter(may) }, admin: { label: "Admin", items: HQ_ADMIN.filter(may) } } : null;
+  const daily = headquarters ? { main: headquarters.main, extra: [headquarters.admin].filter((g) => g.items.length), more: [] } : arrange(nav, ctx.roles);
+  const [c] = await withUser(ctx.userId, (tx) => tx<{ notices: number; today: number; inbox: number; review: number }[]>`
+    select (select count(*) from notifications where read_at is null ${hq ? tx`and kind = 'hq'` : tx``})::int as notices,
       (select count(*) from tasks where location_id = ${ctx.location.id} and status = 'open' and (owner_id = ${ctx.userId} or owner_id is null))::int as today,
       (select count(*) from conversations cv where cv.location_id = ${ctx.location.id} and cv.status = 'open' and cv.unread_count > 0
         and not exists (select 1 from contacts x where x.id = cv.contact_id and x.lifecycle = 'not_lead'))::int as inbox,
-      ${hq ? tx`(select count(*) from hq_work where owner_id = ${ctx.userId} and status in ('open', 'doing', 'blocked') and kind in ('task', 'step', 'project', 'decision', 'question'))::int` : tx`0`} as work,
       ${hq && ctx.permissions.has("hq.approve") ? tx`(select count(*) from hq_work where organization_id = ${ctx.organization.id} and kind in ('question', 'idea') and level = 'managers' and status = 'open' and parent_id is null)::int` : tx`0`} as review`);
   after(() => freshenLocation(ctx.location.id).catch((e) => console.error("refresh on visit failed", e)));
 
   return (
     <CompanyProvider company={ctx.company}>
     <Shell
-      nav={headquarters ? [headquarters.main, headquarters.manage, ...nav] : nav}
-      create={[...(hq ? HQ_CREATE : []), ...CREATE].filter(may)}
+      nav={headquarters ? [headquarters.main, headquarters.admin] : nav}
+      create={hq ? [] : CREATE.filter(may)}
+      add={hq && ctx.permissions.has("hq.edit")}
       daily={daily}
+      founder={hq && ctx.permissions.has("hq.founder")}
       user={{ email: ctx.email, name: ctx.fullName, roles: ctx.roles }}
       locations={ctx.locations}
       activeLocationId={ctx.location.id}
       brand={ctx.organization.brand}
       unread={c.notices}
-      counts={{ "/actions": c.today, "/conversations": c.inbox, "/work": c.work, "/review": c.review }}
+      counts={{ "/actions": c.today, "/conversations": c.inbox, "/review": c.review }}
       hq={hq}
       aiEnabled={ctx.permissions.has("ai.use") && ctx.company.features.ai && aiConfigured()}
     >

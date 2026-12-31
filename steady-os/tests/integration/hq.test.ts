@@ -41,7 +41,7 @@ describe("the starter library", () => {
 describe("who can read what", () => {
   it.each([
     ["rep", "too-expensive", true], ["rep", "run-a-sales-call", true], ["rep", "how-to-hire-a-plumber", false], ["rep", "how-to-hire-a-sales-rep", false], ["rep", "what-only-oscar-knows", false], ["rep", "steady-business-model", false],
-    ["sub", "install-a-system", true], ["sub", "complete-home-system", true], ["sub", "plumber", true], ["sub", "too-expensive", false], ["sub", "who-decides-what", false], ["sub", "verify-a-plumbers-paperwork", false], ["sub", "financial-accountability", false], ["sub", "role-bookkeeper", false],
+    ["sub", "install-a-system", true], ["sub", "complete-home-system", true], ["sub", "installer-academy", true], ["sub", "too-expensive", false], ["sub", "who-decides-what", false], ["sub", "verify-a-plumbers-paperwork", false], ["sub", "financial-accountability", false], ["sub", "role-bookkeeper", false],
     ["tech", "install-a-system", true], ["tech", "how-to-hire-an-internal-installer", false], ["tech", "financial-accountability", false], ["new", "start-here", true], ["new", "location-launch-plan", false],
     ["books", "role-bookkeeper", true], ["books", "how-to-hire-a-plumber", false], ["mkt", "how-to-hire-marketing", false], ["mkt", "steady-business-model", false],
     ["gmR", "location-launch-plan", true], ["gmR", "how-to-hire-a-plumber", true], ["gmR", "what-only-oscar-knows", false], ["ops", "what-only-oscar-knows", false], ["owner", "what-only-oscar-knows", true], ["stranger", "too-expensive", false],

@@ -7,6 +7,8 @@ import { supabasePublicConfig } from "@/lib/supabase/public-config";
  * Real authorization happens on the server for every page, action and query (and in Postgres RLS).
  */
 const PUBLIC = [/^\/login/, /^\/auth\//, /^\/api\/webhooks\//, /^\/api\/cron\//, /^\/api\/integrations\/(crm|ghl)\/callback/, /^\/api\/health/,
+  // A new employee's own invitation. The token is checked on the page and again when they press Start.
+  /^\/join\/[\w-]{43}$/,
   // Estimate, invoice, visit and unsubscribe links customers open without an account. The long random token in the address is the key.
   /^\/(e|i|b|u)\/[\w-]{20,}$/,
   // The public booking page, only served when the location turned it on.

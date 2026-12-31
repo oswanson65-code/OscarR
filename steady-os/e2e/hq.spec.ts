@@ -1,4 +1,12 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import postgres from "postgres";
+
+// The company runs its customers in Flyra, so staff have no way into the older CRM here. The other suites test that CRM.
+const db = postgres(process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/steady_dev", { max: 1 });
+const staffCrm = (on: boolean) => db`update organizations set features = coalesce(features, '{}') || ${db.json({ staffCrm: on })}`;
+test.beforeAll(async () => { await staffCrm(false); });
+test.afterAll(async () => { await staffCrm(true); await db.end(); });
 
 /** Steady HQ, acted out the way the people in the brief would use it. Runs in order on a freshly seeded database. */
 async function signIn(page: Page, role: string) {
@@ -38,7 +46,7 @@ test("the owner adds the library, employees see nothing until it’s approved, t
 test("1: a new sales rep has a course, passes a lesson and picks up where they left off", async ({ page }) => {
   await signIn(page, "sales-rep");
   await page.goto("/learn");
-  await page.getByRole("link", { name: /Sales representative/ }).first().click();
+  await page.getByRole("link", { name: /Sales and phone training/ }).first().click();
   await page.getByRole("link", { name: /How Steady works/ }).last().click();
   await page.getByLabel("Offer the smallest system").check();
   await page.getByRole("button", { name: "Check my answers" }).click();
@@ -82,7 +90,7 @@ test("3 and 7: a subcontractor finds the equipment page on a phone and can’t r
 
 test("4 and 11: a launch copies the plan, shows what’s missing and leaves the master plan alone", async ({ page }) => {
   await signIn(page, "owner");
-  await page.goto("/launch?new=1");
+  await page.goto("/launch?launch=1");
   const d = page.getByRole("dialog");
   await d.getByLabel("Location", { exact: true }).selectOption("new");
   await d.getByLabel("Town or market").fill("Raleigh");
@@ -108,17 +116,17 @@ test("5: the owner uploads a video into the sales course and only the right peop
   await signIn(page, "owner");
   await page.goto("/library/new?kind=video");
   await page.getByLabel("Title").fill("Closing demo");
-  await page.locator("input[type=file]").setInputFiles({ name: "closing.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(4000, 1) });
-  await expect(page.getByText("closing.mp4")).toBeVisible();
+  await page.locator("input[type=file]").setInputFiles({ name: "closing.webm", mimeType: "video/webm", buffer: readFileSync("tests/support/clip.webm") });
+  await expect(page.getByText("closing.webm")).toBeVisible();
   await page.getByLabel("Department").selectOption("sales");
   await page.getByLabel("Who can see it").selectOption("roles");
-  await page.getByRole("button", { name: "Sales representative" }).click();
-  await page.getByLabel("Add to a course (optional)").selectOption({ label: "Sales representative" });
+  await page.getByRole("button", { name: "Sales representative / VA" }).click();
+  await page.getByLabel("Add to a course (optional)").selectOption({ label: "Sales and phone training" });
   await page.getByRole("button", { name: "Publish" }).click();
   await page.waitForURL(/\/item\/closing-demo/);
   const src = await page.locator("video").getAttribute("src");
   await signIn(page, "sales-rep");
-  await page.goto("/learn/sales-representative");
+  await page.goto("/learn/sales-academy");
   await expect(page.getByRole("link", { name: /Closing demo/ }).last()).toBeVisible();
   expect((await page.request.get(src!)).ok()).toBe(true);
   await signIn(page, "technician");
@@ -211,7 +219,7 @@ test("a lesson that needs a manager’s eyes shows on the Team page and is signe
 test("every page fits a phone for every role that uses it", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize(phone);
-  for (const [role, paths] of [["owner", ["/", "/review", "/launch", "/people", "/founder", "/library", "/library/new", "/item/install-a-system", "/item/what-we-never-say", "/ask?q=refund"]], ["sales-rep", ["/", "/sales", "/learn", "/learn/sales-representative", "/work"]], ["subcontractor", ["/", "/library", "/learn/plumber", "/work"]]] as const) {
+  for (const [role, paths] of [["owner", ["/", "/review", "/launch", "/people", "/founder", "/library", "/library/new", "/item/install-a-system", "/item/what-we-never-say", "/ask?q=refund"]], ["sales-rep", ["/", "/sales", "/learn", "/learn/sales-academy", "/work"]], ["subcontractor", ["/", "/library", "/learn/plumber", "/work"]]] as const) {
     await signIn(page, role);
     for (const p of paths) { const r = await page.goto(p); expect(r!.status(), p).toBe(200); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${role} ${p}`).toBeLessThanOrEqual(0); }
   }

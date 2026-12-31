@@ -28,14 +28,14 @@ export async function listNotifications(): Promise<NotificationItem[]> {
   const ctx = await getAppContext();
   if (!ctx) return [];
   const rows = await withUser(ctx.userId, (tx) => tx<{ id: string; title: string; body: string | null; link: string | null; created_at: Date; read_at: Date | null; location_id: string | null }[]>`
-    select id, title, body, link, created_at, read_at, location_id from notifications order by created_at desc limit 30`);
+    select id, title, body, link, created_at, read_at, location_id from notifications ${ctx.company.home ? tx`where kind = 'hq'` : tx``} order by created_at desc limit 30`);
   return rows.map((r) => ({ id: r.id, title: r.title, body: r.body, link: r.link, createdAt: r.created_at.toISOString(), read: !!r.read_at, locationId: r.location_id }));
 }
 
 export async function markAllNotificationsRead() {
   const ctx = await getAppContext();
   if (!ctx) return;
-  await withUser(ctx.userId, (tx) => tx`update notifications set read_at = now() where read_at is null`);
+  await withUser(ctx.userId, (tx) => tx`update notifications set read_at = now() where read_at is null ${ctx.company.home ? tx`and kind = 'hq'` : tx``}`);
 }
 
 export type SearchHit = { kind: "contact" | "opportunity" | "conversation" | "job" | "estimate" | "invoice"; id: string; label: string; detail: string; href: string };
@@ -50,6 +50,9 @@ export async function globalSearch(q: string): Promise<{ records: SearchHit[]; d
   const loc = ctx.location.id;
   return withUser(ctx.userId, async (tx) => {
     const hits: SearchHit[] = [];
+    const docs = ctx.permissions.has("hq.view") ? (await find(tx, ctx, query.data, { limit: 8 })).map(({ id, slug, kind, title, department, status }) => ({ id, slug, kind, title, department, status })) : [];
+    // Steady HQ searches knowledge only. Customers are in Flyra.
+    if (ctx.company.home) return { records: [], docs };
     if (ctx.permissions.has("customers.view") || ctx.permissions.has("leads.view")) {
       for (const r of await tx<{ id: string; full_name: string | null; email: string | null; phone: string | null; lifecycle: string }[]>`
         select id, full_name, email::text, phone, lifecycle from contacts
@@ -81,7 +84,6 @@ export async function globalSearch(q: string): Promise<{ records: SearchHit[]; d
       where d.title ilike ${like} or c.full_name ilike ${like} or d.number::text = ${query.data.replace(/^#/, "")} order by d.created_at desc limit 9`) {
       hits.push({ kind: r.kind, id: r.id, label: `${r.kind[0].toUpperCase()}${r.kind.slice(1)}${r.number ? ` #${r.number}` : ""}`, detail: [r.title, r.full_name].filter(Boolean).join(" · "), href: `/${r.kind}s/${r.id}` });
     }
-    const docs = ctx.permissions.has("hq.view") ? (await find(tx, ctx, query.data, { limit: 8 })).map(({ id, slug, kind, title, department, status }) => ({ id, slug, kind, title, department, status })) : [];
     return { records: hits, docs };
   });
 }

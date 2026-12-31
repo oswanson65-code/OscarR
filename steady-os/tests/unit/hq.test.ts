@@ -25,8 +25,8 @@ describe("starter library", () => {
     expect(steps.flatMap((s) => [...(s.after ?? []).filter((a) => !ids.includes(a) || steps.find((x) => x.id === a)!.day! > s.day!), ...(s.docs ?? []).filter((d) => !slugs.has(d))].map((x) => `${s.id} > ${x}`))).toEqual([]);
   });
   it("covers the questions and products the sales call needs", () => {
-    expect(STARTER.filter((d) => d.kind === "product").map((d) => d.data!.id).sort()).toEqual(["carbon", "combo", "complete", "dual", "iron", "ph", "ro5", "ro7", "saltfree", "sed", "soft", "uv", "well"]);
-    for (const s of ["call-open", "call-discover", "call-replace", "call-city", "call-well", "call-price", "call-close", "call-after", "sales-representative"]) expect(slugs).toContain(s);
+    expect(STARTER.filter((d) => d.kind === "product").map((d) => d.data!.id).sort()).toEqual(["carbon", "combo", "complete", "dual", "iron", "ph", "ro5", "ro7", "saltfree", "sed", "soft", "uv", "well", "wholero"]);
+    for (const s of ["call-open", "call-discover", "call-replace", "call-city", "call-well", "call-price", "call-close", "call-after", "sales-academy", "installer-academy"]) expect(slugs).toContain(s);
   });
 });
 

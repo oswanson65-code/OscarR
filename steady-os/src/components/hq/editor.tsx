@@ -14,7 +14,7 @@ import { cn } from "@/lib/ui/cn";
 type Named = { id: string; title: string };
 type Props = {
   id?: string; slug?: string; base?: string; status?: string; initial: Content; names: Record<string, string>;
-  can: { approve: boolean; managers: boolean; founder: boolean }; people: { id: string; name: string }[]; courses: Named[]; place: string; local: boolean; users: number;
+  can: { approve: boolean; managers: boolean; founder: boolean }; people: { id: string; name: string }[]; courses: Named[]; products: Named[]; place: string; local: boolean; users: number;
 };
 const F = ({ id, label, hint, children }: { id?: string; label: string; hint?: string; children: React.ReactNode }) => <div className="flex min-w-0 flex-col gap-1"><Label htmlFor={id}>{label}</Label>{children}{hint && <p className="text-[12.5px] text-muted">{hint}</p>}</div>;
 
@@ -32,7 +32,7 @@ const LISTS: Partial<Record<Kind, [keyof Data, string][]>> = {
   role: [["duties", "Responsible for"], ["recurring", "Every day, week and month"], ["decides", "Can decide without asking"], ["measures", "How success is measured"]],
 };
 
-export function Editor({ id, slug, base, status, initial, names, can, people, courses, place, local, users }: Props) {
+export function Editor({ id, slug, base, status, initial, names, can, people, courses, products, place, local, users }: Props) {
   const { pending, run } = useRun();
   const [c, setC] = useState<Content>(initial), [labels, setLabels] = useState(names);
   const [more, setMore] = useState(false), [course, setCourse] = useState(""), [note, setNote] = useState(""), [ack, setAck] = useState(false), [here, setHere] = useState(local);
@@ -60,6 +60,9 @@ export function Editor({ id, slug, base, status, initial, names, can, people, co
       </div>
       <Audience c={c} set={set} can={can} people={people} />
       {courses.length > 0 && ["lesson", "video", "file", "link", "sop", "guide"].includes(k) && <F id="e-course" label="Add to a course (optional)"><Select id="e-course" value={course} onChange={(e) => setCourse(e.target.value)}><option value="">None</option>{courses.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}</Select></F>}
+
+      {hasFile && products.length > 0 && <fieldset><legend className="mb-1.5 text-[13px] font-medium">Which equipment is it about? (optional)</legend><div className="flex flex-wrap gap-1.5">{products.map((p) => { const on = d.products?.includes(p.id); return <button type="button" key={p.id} aria-pressed={!!on} onClick={() => data({ products: on ? d.products!.filter((x) => x !== p.id) : [...(d.products ?? []), p.id] })} className={cn("h-9 rounded-lg border px-3 text-[13px]", on ? "border-primary bg-primary-soft font-medium text-primary" : "text-muted hover:text-foreground")}>{p.title}</button>; })}</div></fieldset>}
+      {hasFile && <F id="e-category" label="Category (optional)"><Input id="e-category" list="e-cats" value={d.category ?? ""} onChange={(e) => data({ category: e.target.value })} /><datalist id="e-cats">{["Manuals", "Brochures", "Installation", "Valve programming", "Field forms", "Scripts", "Recorded calls"].map((x) => <option key={x} value={x} />)}</datalist></F>}
 
       {(SINGLE[k] ?? []).map(([f, label, rows]) => <F key={f} id={`e-${f}`} label={label}>{rows === 1 ? <Input id={`e-${f}`} value={(d[f] as string) ?? ""} onChange={(e) => data({ [f]: e.target.value })} /> : <Textarea id={`e-${f}`} rows={rows} value={(d[f] as string) ?? ""} onChange={(e) => data({ [f]: e.target.value })} />}</F>)}
       {k === "sop" && <StepsEditor steps={d.steps ?? []} set={(steps) => data({ steps })} />}
