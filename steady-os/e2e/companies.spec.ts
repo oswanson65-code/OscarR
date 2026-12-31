@@ -63,8 +63,7 @@ test("adds a company, gives it its own words and fields, and switches back to St
   await page.goto("/companies");
   await steady.click();
   await expect(page).not.toHaveURL(/companies/);
-  await page.getByRole("button", { name: "Show more pages" }).click();
-  await expect(page.locator("nav a[href='/estimates']").first()).toBeVisible();
+  await expect(page.locator("nav a[href='/learn']").first()).toBeVisible();
   await page.goto("/customers");
   await expect(page.getByText("Rae", { exact: true })).toHaveCount(0);
 });

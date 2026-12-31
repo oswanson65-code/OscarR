@@ -20,10 +20,7 @@ test("every back office screen opens", async ({ page }) => {
 test("estimate to paid: the customer approves online and the rest follows", async ({ page, context, browser }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await signIn(page);
-  await page.goto("/dashboard");
-  await page.getByRole("button", { name: "Create" }).click();
-  await page.getByRole("menuitem", { name: "Estimate" }).click();
-  await page.waitForURL("**/estimates/new");
+  await page.goto("/estimates/new");
   await page.getByLabel("Customer").first().fill("example.com");
   await page.locator("ul button", { hasText: "Charlotte" }).first().click();
   const title = `Softener ${Date.now() % 100000}`;

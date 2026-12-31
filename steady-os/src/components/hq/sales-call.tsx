@@ -133,7 +133,7 @@ export function SalesCall({ answers, scripts, products, prices, rep, edit, start
   return (
     <div className="mx-auto max-w-5xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h1 className="text-[22px] font-semibold tracking-[-0.02em]">Sales call{c.name && ` with ${c.name}`}</h1>
-        <div className="flex gap-2"><Button asChild variant="secondary" size="sm"><Link href="/learn/sales-representative"><GraduationCap /> Learn mode</Link></Button><Button variant="ghost" size="sm" onClick={() => setC(FRESH)}><RotateCcw /> New call</Button></div></div>
+        <div className="flex gap-2"><Button asChild variant="secondary" size="sm"><Link href="/learn/sales-academy"><GraduationCap /> Learn mode</Link></Button><Button variant="ghost" size="sm" onClick={() => setC(FRESH)}><RotateCcw /> New call</Button></div></div>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
         <aside className="lg:order-2 lg:sticky lg:top-20 lg:self-start"><Objections answers={answers} /></aside>
         <div className="min-w-0">

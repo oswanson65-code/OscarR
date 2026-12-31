@@ -3,22 +3,16 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AuthzError, requireAction, type AppContext } from "@/lib/auth/context";
 import { ROLES } from "@/lib/auth/permissions";
-import { audit, fail as failed, type Result } from "@/lib/backoffice/action";
+import { audit, type Result } from "@/lib/backoffice/action";
 import { FlowError } from "@/lib/backoffice/flow";
 import { addLocation } from "@/lib/company/create";
 import { withSystem, withUser, type Tx } from "@/lib/db";
 import { find, type Hit } from "@/lib/hq/data";
-import { fileExists, StorageMissing, uploadTicket } from "@/lib/hq/files";
-import { DEPT_IDS, fileType, hrefFor, KIND_IDS, MAX_FILE, type Content, type Data } from "@/lib/hq/types";
+import { fail } from "@/lib/hq/fail";
+import { adoptDrive } from "@/lib/hq/drive";
+import { fileExists, uploadTicket } from "@/lib/hq/files";
+import { DEPT_IDS, driveRef, fileType, hrefFor, KIND_IDS, MAX_FILE, type Content, type Data } from "@/lib/hq/types";
 
-/** The database's own refusals are written for people. Anything else stays generic. */
-function fail(e: unknown): Result {
-  const d = e as { code?: string; message?: string };
-  if (["P0001", "42501", "23514"].includes(d?.code ?? "") && d.message && !/row-level|violates|permission denied|function/.test(d.message)) return { ok: false, error: `${d.message}.`.replace(/\.\.$/, ".") };
-  if (d?.code === "42501") return { ok: false, error: "You do not have permission to do that." };
-  if (e instanceof StorageMissing) return { ok: false, error: e.message };
-  return failed(e);
-}
 const done = (message?: string, href?: string): Result => { revalidatePath("/", "layout"); return { ok: true, message, href }; };
 const uuid = z.string().uuid();
 const short = (n: number) => z.string().trim().max(n);
@@ -34,6 +28,7 @@ const dataSchema = z.object({
   concern: short(1000).optional(), say: short(2000).optional(), ask: short(1000).optional(), next: short(1000).optional(), avoid: short(1000).optional(), keywords: list,
   id: short(40).optional(), category: short(80).optional(), supplier: short(200).optional(), model: short(200).optional(), explain: short(2000).optional(), best: short(1000).optional(), limits: list, specs: list, sizes: list,
   install: list, upkeep: list, warranty: short(1000).optional(), issues: list,
+  products: list, slot: short(200).optional(),
   for: z.enum(ROLES).optional(), reports_to: short(200).optional(), duties: list, recurring: list, decides: list, measures: list,
   phases: z.array(z.object({ name: short(120), steps: z.array(z.object({ id: short(60), t: short(300), how: short(3000).optional(), must: z.boolean().optional(), approve: z.boolean().optional(), after: list, docs: list, day: z.number().int().optional() })).max(60) })).max(20).optional(),
 }).strict();
@@ -70,6 +65,9 @@ export async function saveItem(input: SaveInput): Promise<Result> {
       }
       return r;
     });
+    // Only someone who sets company standards can hand a Drive file to the library. For anyone else the link stays a plain link.
+    const file = driveRef(c.source_url);
+    if (file && !file.folder && r.r.state !== "proposed" && ctx.permissions.has("hq.standards")) await adoptDrive(ctx.organization.id, r.r.id, file.id);
     const said = { draft: "Draft saved", review: "Sent for approval", approved: "Published", proposed: "Your change was sent for approval. The current version stays up until then." }[r.r.state];
     return done(said, hrefFor({ kind: c.kind, slug: r.r.slug }));
   } catch (e) { return fail(e); }
@@ -130,7 +128,7 @@ export async function keep(id: string, v: { saved?: boolean; note?: string }): P
     const note = v.note === undefined ? null : short(8000).parse(v.note), saved = v.saved ?? null;
     await withUser(ctx.userId, (tx) => tx`insert into hq_shelf (profile_id, item_id, saved, note) values (${ctx.userId}, ${uuid.parse(id)}, ${saved ?? false}, ${note ?? ""})
       on conflict (profile_id, item_id) do update set saved = coalesce(${saved}, hq_shelf.saved), note = coalesce(${note}, hq_shelf.note)`);
-    return done(saved === null ? "Note saved" : saved ? "Saved. Find it under My work." : "Removed from saved");
+    return done(saved === null ? "Note saved" : saved ? "Saved. Find it from your name, top right." : "Removed from saved");
   } catch (e) { return fail(e); }
 }
 
@@ -226,7 +224,7 @@ export async function answerQuestion(id: string, answer: string): Promise<Result
     const text = short(8000).min(2, "Write the answer first").parse(answer);
     const [q] = await withUser(ctx.userId, (tx) => tx<{ created_by: string | null; title: string }[]>`update hq_work set answer = ${text}, status = 'done', owner_id = ${ctx.userId} where id = ${uuid.parse(id)} returning created_by, title`);
     if (!q) throw new AuthzError();
-    await notify(ctx, q.created_by !== ctx.userId ? { to: q.created_by!, title: `Answered: ${q.title}`, link: "/work" } : null);
+    await notify(ctx, q.created_by !== ctx.userId ? { to: q.created_by!, title: `Answered: ${q.title}`, link: "/account" } : null);
     return done("Answer sent");
   } catch (e) { return fail(e); }
 }
@@ -281,8 +279,8 @@ export async function startLaunch(v: { template: string; name: string; where: st
 export async function loadStarter(): Promise<Result> {
   try {
     const ctx = await requireAction("hq.founder");
-    const { STARTER } = await import("@/lib/hq/starter");
-    const [{ n }] = await withUser(ctx.userId, (tx) => tx<{ n: number }[]>`select hq_import(${ctx.organization.id}, ${tx.json(STARTER as never)}) as n`);
-    return done(n ? `${n} documents added. Only managers see them until you approve them.` : "Everything is already here. Nothing was changed.");
+    const { STARTER, RETIRED } = await import("@/lib/hq/starter");
+    const [{ n }] = await withUser(ctx.userId, (tx) => tx<{ n: number }[]>`select hq_import(${ctx.organization.id}, ${tx.json(STARTER as never)}, ${RETIRED}) as n`);
+    return done(n ? `${n} documents added. Only managers see them until you publish them.` : "Nothing new to add. Drafts nobody has touched were brought up to date.");
   } catch (e) { return fail(e); }
 }

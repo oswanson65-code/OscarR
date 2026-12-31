@@ -73,38 +73,28 @@ export const CREATE: Pick<NavItem, "label" | "href" | "icon" | "permission">[] =
   { label: "Lead or customer", href: "/leads?new=1", icon: "UserPlus", permission: "leads.edit" },
 ];
 
-/** Steady HQ, for Steady only. The CRM pages above stay available under More pages. */
-export const HQ_NAV: { main: NavItem[]; manage: NavItem[] } = {
-  main: [
-    { label: "Home", href: "/", icon: "House", keywords: "start headquarters" },
-    { label: "My work", href: "/work", icon: "ClipboardCheck", permission: "hq.view", keywords: "tasks training saved recently viewed my role" },
-    { label: "Sales call", href: "/sales", icon: "PhoneCall", permission: "hq.view", keywords: "cheat sheet script objections live call prices recommend" },
-    { label: "Library", href: "/library", icon: "Library", permission: "hq.view", keywords: "sop procedures documents files resources manuals products handbook departments" },
-    { label: "Academy", href: "/learn", icon: "GraduationCap", permission: "hq.view", keywords: "training courses lessons quizzes" },
-    { label: "Ask Steady", href: "/ask", icon: "CircleHelp", permission: "hq.view", keywords: "question ai help" },
-  ],
-  manage: [
-    { label: "Review", href: "/review", icon: "BadgeCheck", permission: "hq.approve", keywords: "approve drafts knowledge gaps content management questions" },
-    { label: "Team", href: "/people", icon: "Users", permission: "hq.manage", keywords: "training sign-off assign org chart roles" },
-    { label: "Locations", href: "/launch", icon: "MapPin", permission: "hq.manage", keywords: "launch open new location expansion" },
-    { label: "Founder", href: "/founder", icon: "Lightbulb", permission: "hq.founder", keywords: "ideas decisions priorities private notes" },
-  ],
-};
-const NO_SALES: Role[] = ["technician", "subcontractor", "accountant"];
-/** What each kind of work opens most, right after Home. Phones show the first four. */
-const FIRST: [Role[], string[]][] = [
-  [["sales_rep", "appointment_setter", "customer_service"], ["/sales", "/library", "/work"]],
-  [["technician", "subcontractor"], ["/library", "/work", "/learn"]],
-  [["trainee", "employee"], ["/learn", "/library", "/work"]],
-];
+/** Where customer work happens. */
+export const FLYRA = "https://app.flyra.io";
+
+const SELLS: Role[] = ["sales_rep", "appointment_setter", "customer_service"], FIELD: Role[] = ["technician", "subcontractor"], LEADS: Role[] = ["owner", "executive_admin", "general_manager", "location_manager", "marketing_manager", "trainee"];
+/** Who has which cheat sheet. The pages check the same thing. */
+export const sheetsFor = (roles: readonly Role[]) => ({ sales: roles.some((r) => SELLS.includes(r) || LEADS.includes(r)), field: roles.some((r) => FIELD.includes(r) || LEADS.includes(r)) });
+
+/** Steady HQ, for Steady only: training and company knowledge. The older CRM pages are listed under Settings. */
 export function hqMain(roles: readonly Role[]): NavItem[] {
-  const items = HQ_NAV.main.filter((i) => i.href !== "/sales" || roles.some((r) => !NO_SALES.includes(r)));
-  const first = ["/", ...(FIRST.find(([r]) => roles.length > 0 && roles.every((x) => r.includes(x)))?.[1] ?? [])];
-  return [...first.flatMap((h) => items.filter((i) => i.href === h)), ...items.filter((i) => !first.includes(i.href))];
+  const s = sheetsFor(roles);
+  return [
+    { label: "Home", href: "/", icon: "House", keywords: "start" },
+    { label: "Academy", href: "/learn", icon: "GraduationCap", permission: "hq.view", keywords: "training courses lessons quizzes onboarding" },
+    ...(s.sales || s.field ? [{ label: "Cheat Sheets", href: s.sales && s.field ? "/sheets" : s.sales ? "/sales" : "/field", icon: "ClipboardCheck", permission: "hq.view" as const, keywords: "live call script objections install checklist field" }] : []),
+    { label: "Resource Library", href: "/library", icon: "Library", permission: "hq.view", keywords: "documents files manuals brochures videos" },
+    { label: "SOPs", href: "/sops", icon: "ListChecks", permission: "hq.view", keywords: "procedures how to policies" },
+    { label: "Ask Steady", href: "/ask", icon: "CircleHelp", permission: "hq.view", keywords: "question ai help" },
+  ];
 }
-export const HQ_CREATE: typeof CREATE = [
-  { label: "Document, file or link", href: "/library/new", icon: "FileText", permission: "hq.edit" },
-  { label: "Task", href: "/work?new=1", icon: "ListChecks", permission: "hq.manage" },
-  { label: "Idea", href: "/founder?new=1", icon: "Lightbulb", permission: "hq.founder" },
-  { label: "New location", href: "/launch?new=1", icon: "MapPin", permission: "hq.manage" },
+export const HQ_ADMIN: NavItem[] = [
+  { label: "People", href: "/people", icon: "Users", permission: "hq.manage", keywords: "invite add person training progress sign-off roles" },
+  { label: "Locations", href: "/launch", icon: "MapPin", permission: "hq.manage", keywords: "add location launch expansion" },
+  { label: "Content Management", href: "/review", icon: "BadgeCheck", permission: "hq.approve", keywords: "review approve publish drafts google drive questions" },
+  { label: "Settings", href: "/setup", icon: "Settings", permission: "settings.manage", keywords: "brand google drive integrations older crm screens" },
 ];

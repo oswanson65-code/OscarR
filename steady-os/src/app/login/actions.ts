@@ -50,7 +50,7 @@ export async function devSignIn(form: FormData) {
 async function createInvitedAccount(rawEmail: string) {
   const email = rawEmail.trim().toLowerCase();
   const [row] = await withSystem((tx) => tx<{ invited: boolean; has_account: boolean }[]>`
-    select exists (select 1 from invitations where email = ${email} and accepted_at is null) as invited,
+    select exists (select 1 from invitations where email = ${email} and accepted_at is null and profile_id is null and (expires_at is null or expires_at > now())) as invited,
            exists (select 1 from profiles where email = ${email}) as has_account`);
   if (!row?.invited || row.has_account) return;
   const admin = await supabaseAdmin();

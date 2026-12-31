@@ -9,18 +9,18 @@ import { AutoSelect } from "@/components/hq/auto-select";
 import { EmptyState, PageHeader } from "@/components/ui/basic";
 import { Button } from "@/components/ui/button";
 
-export const metadata = { title: "Library" };
+export const metadata = { title: "Resource Library" };
 const SHOWN: Kind[] = ["sop", "policy", "guide", "script", "answer", "product", "file", "video", "link", "role", "lesson", "news", "template"];
 
 export default async function LibraryPage({ searchParams }: { searchParams: Promise<Filters> }) {
   const ctx = await requirePage("hq.view");
   const f = await searchParams, edit = ctx.permissions.has("hq.edit");
   const items = await withUser(ctx.userId, (tx) => library(tx, ctx, f));
-  const title = f.show === "saved" ? "Saved" : f.show === "recent" ? "Recently viewed" : f.show === "new" ? "What changed" : f.kind && f.kind in KINDS ? KINDS[f.kind as Kind].plural : f.dept && f.dept in DEPTS ? DEPTS[f.dept as keyof typeof DEPTS] : "Library";
+  const title = f.show === "saved" ? "Saved" : f.show === "recent" ? "Recently viewed" : f.show === "new" ? "What changed" : f.kind && f.kind in KINDS ? KINDS[f.kind as Kind].plural : f.dept && f.dept in DEPTS ? DEPTS[f.dept as keyof typeof DEPTS] : "Resource Library";
   const on = f.q || f.kind || f.dept || f.status || f.show;
   return (
     <div className="mx-auto max-w-4xl">
-      <PageHeader title={title} actions={edit && <Button asChild><Link href={`/library/new${f.dept || f.kind ? `?${new URLSearchParams({ ...(f.dept && { dept: f.dept }), ...(f.kind && { kind: f.kind }) })}` : ""}`}><Upload /> Add</Link></Button>} />
+      <PageHeader title={title} actions={edit && <Button asChild><Link href={`/library/new${f.dept || f.kind ? `?${new URLSearchParams({ ...(f.dept && { dept: f.dept }), ...(f.kind && { kind: f.kind }) })}` : ""}`}><Upload /> Add Resource</Link></Button>} />
       <form className="mb-5 flex flex-wrap gap-2" role="search">
         <div className="relative min-w-56 flex-1"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden /><input name="q" defaultValue={f.q} aria-label="Search the library" placeholder="Search titles, contents and file names" className="h-10 w-full rounded-lg border bg-surface pl-9 pr-3 text-[14px] placeholder:text-muted focus-visible:border-primary focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15" /></div>
         <AutoSelect name="dept" label="Department" value={f.dept ?? ""} options={[["", "All departments"], ...DEPT_IDS.map((d): [string, string] => [d, DEPTS[d]])]} />

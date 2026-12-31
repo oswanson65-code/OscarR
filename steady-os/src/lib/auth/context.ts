@@ -55,11 +55,11 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
       locations.find((l) => l.id === profile.default_location_id) ??
       locations[0];
 
-    const roleRows = await tx<{ role: Role }[]>`
-      select distinct m.role from memberships m
-      where m.profile_id = ${userId} and m.active and m.organization_id = ${pick.organization_id}
+    const roleRows = await tx<{ role: Role; extra: Permission[] }[]>`
+      select distinct m.role, m.extra from memberships m
+      where m.profile_id = ${userId} and access_live(m) and m.organization_id = ${pick.organization_id}
         and (m.location_id is null or m.location_id = ${pick.id})`;
-    const roles = roleRows.map((r) => r.role);
+    const roles = [...new Set(roleRows.map((r) => r.role))];
 
     const [org] = await tx<(CompanyRow & { brand: Brand; admin: boolean })[]>`
       select id, name, brand, template, is_home, profile, features, is_platform_admin() as admin from organizations where id = ${pick.organization_id}`;
@@ -67,6 +67,10 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
     // A feature that is off takes its permissions with it, so its menus, pages and actions are all closed.
     const company = toCompany(org), permissions = permissionsFor(roles);
     for (const f of FEATURE_IDS) if (!company.features[f]) for (const p of FEATURES[f].permissions) permissions.delete(p);
+    for (const r of roleRows) for (const p of r.extra) permissions.add(p);
+    // Flyra runs customers and jobs. The older CRM pages stay with the owner and administrators; crm_open() is the same rule in the database.
+    if (company.home && (org.features as { staffCrm?: boolean } | null)?.staffCrm !== true && !roles.some((r) => r === "owner" || r === "executive_admin"))
+      for (const p of permissions) if (!p.startsWith("hq.") && p !== "ai.use") permissions.delete(p);
     // Steady HQ belongs to Steady only. Other companies on the platform don't have it.
     if (!company.home) for (const p of permissions) if (p.startsWith("hq.")) permissions.delete(p);
 

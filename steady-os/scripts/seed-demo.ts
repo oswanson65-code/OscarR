@@ -126,6 +126,8 @@ async function main() {
     // Organization: reuse the first one (from bootstrap) or create one.
     let [org] = await tx<{ id: string }[]>`select id from organizations order by is_home desc, created_at limit 1`;
     if (!org) [org] = await tx<{ id: string }[]>`insert into organizations (name, is_home) values ('Steady Water Co.', true) returning id`;
+    // Tests of the older CRM screens sign in as staff. On the live site only the owner and administrators can open them.
+    await tx`update organizations set features = features || '{"staffCrm": true}' where id = ${org.id}`;
     const old = await tx<{ id: string }[]>`select id from locations where organization_id = ${org.id} and slug = 'demo'`;
     if (old.length) {
       console.log("Removing previous demo location data");

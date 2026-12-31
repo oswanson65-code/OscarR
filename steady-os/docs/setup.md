@@ -216,3 +216,21 @@ The company's knowledge, training, procedures, hiring, launches and founder work
   integration already provides. Supabase's free plan limits a file to 50 MB, so link long videos from YouTube, Loom or Drive.
 - Ask Steady: without an Anthropic key it searches and shows sources. With one, the assistant answers from the same documents.
 - Tests: `tests/integration/hq.test.ts` (who can read and change what) and `e2e/hq.spec.ts` (needs a freshly seeded database).
+
+### Inviting people
+
+People > Add person makes an account invitation and shows one personal link, once. The person opens it, picks a password and lands in the training for their role. Links last 7 days, work once, and only a scrambled copy is stored. Nothing is emailed by the app: Copy, Email it and Text it use the sender's own apps. This needs `SUPABASE_SERVICE_ROLE_KEY`, which the Supabase integration already sets.
+
+Staff can't open the older CRM screens. The owner and administrators can, under Settings. To open them to staff again, set `staffCrm: true` in the company's `features` (the database checks it too, in `crm_open()`).
+
+### Google Drive
+
+Steady HQ reads Drive as a service account, never as a person. The steps are on Content Management > Google Drive: make a service account, paste its JSON key, then share each folder with its email as Viewer. It can only read, and only what was shared with it. The key is tested, then stored encrypted.
+
+- Files stay in Drive. People open them through `/api/hq/file/<id>`, which asks the database whether that person may read the document, so employees don't need Drive access. Ending someone's access in Steady HQ doesn't remove access somebody gave them in Drive itself.
+- Imports are matched by Drive file ID, so moving, renaming or importing twice never makes a second document. An identical copy is listed, not added.
+- A file whose name matches a lesson that is waiting for one (`data.slot`) lands on that lesson.
+- Videos up to 500 MB play through the app. A larger one needs "Anyone with the link" on that one file, or an unlisted YouTube copy.
+- `HQ_DRIVE_BASE` points at the stand-in in `tests/support/drive.mjs` for tests. It is ignored outside local sign-in and tests.
+
+Browser tests need the stand-in address when the app starts: `HQ_DRIVE_BASE=http://127.0.0.1:4600 npm run start`, then `npm run e2e`.

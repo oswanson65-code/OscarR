@@ -90,7 +90,7 @@ export function NewLaunch({ templates, locations, canAdd, start }: { templates: 
   const { pending, run } = useRun();
   const [open, setOpen] = useState(start), [v, set] = useState({ template: templates[0]?.id ?? "", name: canAdd ? "" : locations[0]?.name ?? "", where: canAdd ? "new" : locations[0]?.id ?? "", start: "", timezone: "America/New_York" });
   return (
-    <Dialog open={open} onOpenChange={setOpen} title="Launch a new location" trigger={<Button><Plus /> Launch new location</Button>}>
+    <Dialog open={open} onOpenChange={setOpen} title="Launch a new location" trigger={<Button variant="secondary"><Plus /> Start a launch checklist</Button>}>
       {templates.length === 0 ? <p className="text-[14px]">Approve the launch plan first. It’s under <Link href="/library?kind=template" className="text-primary hover:underline">Launch plans</Link> in the library.</p> : (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(() => startLaunch(v), () => setOpen(false)); }}>
           <F id="n-where" label="Location"><Select id="n-where" value={v.where} onChange={(e) => set({ ...v, where: e.target.value, name: locations.find((l) => l.id === e.target.value)?.name ?? "" })}>{canAdd && <option value="new">Add a new one</option>}{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></F>
