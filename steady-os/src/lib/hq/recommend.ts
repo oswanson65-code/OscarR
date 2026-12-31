@@ -30,6 +30,9 @@ export const GPG = 17.1;
 /* Limits. EPA secondary levels: iron 0.3 mg/L, manganese 0.05 mg/L, pH 6.5 to 8.5. EPA limit for nitrate as N: 10 mg/L.
    USGS: water up to 60 ppm (3.5 grains) is soft. Lab tests older than a year are not used. */
 const LIMIT = { iron: 0.3, mn: 0.05, phLow: 6.5, phHigh: 8.5, nitrate: 10, soft: 3.5, labDays: 365, gallons: 75, sedGpm: 5, bigBaths: 4 };
+/* From the "Recommending Systems" chart Oscar sent on December 30, 2026. It comes from his Skool
+   training, so it is a suggestion and not Steady policy, and the supplier publishes no iron limit. These choose what to look at and every result they touch goes to review. ppm and mg/L are the same here. */
+const CHART = { iron: 7, people: 5, baths: 3, dualBaths: 7 };
 const NEEDS: { drain: string[]; power: string[]; two: string[]; grains: Record<string, number> } = { drain: ['complete', 'dual', 'combo', 'soft', 'well', 'iron'], power: ['complete', 'dual', 'combo', 'soft', 'well', 'iron', 'uv'], two: ['complete', 'dual', 'well', 'iron'], grains: { complete: 48000, dual: 48000, combo: 36000, soft: 48000, well: 48000, iron: 48000 } };
 const num = (v: unknown): number | null => v === '' || v === null || v === undefined || isNaN(Number(v)) || Number(v) < 0 ? null : Number(v);
 const hardClass = (g: number) => g < 3.5 ? 'soft' : g < 7 ? 'moderately hard' : g <= 10.5 ? 'hard' : 'very hard';
@@ -93,7 +96,7 @@ export function recommend(c: Call, now = new Date()): Result {
     if (W.has('grit')) put('sed', 'Catches grit first in line');
     if (n.ph < LIMIT.phLow) { put('ph', `Raises the pH from ${n.ph}`); check('Calcite adds some hardness. Retest hardness after the pH booster before setting the softener.'); if (n.ph < 6) check('pH is under 6. Ask American Water Warehouse if calcite alone is enough.'); }
     const hotOnly = c.smell === 'hot'; if (hotOnly && W.has('sulfur')) { check('Only the hot water smells. Have the water heater checked first.'); }
-    if (sulfur && !(hotOnly && W.has('sulfur'))) put('iron', `Treats the sulfide${iron ? ', iron or manganese' : ''}. Includes a softener`); else if (iron) put('well', 'Treats the iron or manganese. Includes a softener'); else if (hard) { if (H.has('softener')) { service = true; check('They already have a softener. Check that it works before replacing it.'); } else put('soft', 'Treats the hardness'); }
+    if (sulfur && !(hotOnly && W.has('sulfur'))) put('iron', `Treats the sulfide${iron ? ', iron or manganese' : ''}. Includes a softener`); else if (n.iron > CHART.iron) put('iron', `Iron is over ${CHART.iron} mg/L, more than the two-tank well system is meant for. Includes a softener`); else if (iron) put('well', 'Treats the iron or manganese. Includes a softener'); else if (hard) { if (H.has('softener')) { service = true; check('They already have a softener. Check that it works before replacing it.'); } else put('soft', 'Treats the hardness'); }
     if ((has('iron') || has('well'))) { check(`Send the lab report to American Water Warehouse. Their brochures don’t publish the highest iron, manganese or sulfide this system handles.`); if (!hard) check('Hardness is low, so ask if they need the softener tank at all.'); if (H.has('softener')) check('They already own a softener. Ask if it can stay and only the first tank is needed.'); }
     if (W.has('spots') && !hard) r.skip.push(['Softener', `${n.hard.toFixed(1)} grains is soft water.`]);
     if (W.has('iron') && !iron) r.skip.push(['Iron system', 'The lab numbers are within the guide levels. Look at old pipes or the water heater for the stains.']);
@@ -111,7 +114,9 @@ export function recommend(c: Call, now = new Date()): Result {
     if (ids.some(i => NEEDS.drain.includes(i))) { if (!c.drain) miss('Is there a drain near the main line'); else if (c.drain === 'no') { r.status = 'review'; check('No drain nearby. A plumber has to confirm where the drain line can go before you price it.'); } }
     if (ids.some(i => NEEDS.power.includes(i))) { if (!c.power) miss('Is there an outlet near the main line'); else if (c.power === 'no') { r.status = 'review'; check('No outlet nearby. Add an electrician’s price before you quote.'); } }
     if (!c.space) miss('Room for one tank or two'); else if (c.space === 'one' && ids.some(i => NEEDS.two.includes(i))) { r.status = 'review'; check('This needs room for two tanks and a salt tank. Get a photo and have a plumber confirm the fit.'); } else if (c.space === 'one' && ids.filter(i => !['ro5', 'ro7', 'sed', 'uv'].includes(i)).length > 1) { r.status = 'review'; check('There is more than one tank here. Have a plumber confirm the fit from a photo.'); }
-    if (baths !== null && baths >= LIMIT.bigBaths) { r.status = 'review'; check(`${baths} bathrooms. Ask American Water Warehouse to confirm the tank size for that much flow.`); }
+    const xl = ids.includes('combo') ? (people !== null && people > CHART.people) || (baths !== null && baths > CHART.baths) : ids.includes('dual') && baths !== null && baths > CHART.dualBaths;
+    if (xl) { r.status = 'review'; check(`Look at the XL size, ${ids.includes('combo') ? '48,000' : '64,000'} grain, for a home this size. Confirm it with American Water Warehouse.`); }
+    else if (baths !== null && baths >= LIMIT.bigBaths) { r.status = 'review'; check(`${baths} bathrooms. Ask American Water Warehouse to confirm the tank size for that much flow.`); }
     if (ids.includes('sed') && baths !== null && baths > 1) { r.status = 'review'; check('The sediment filter is rated for 5 gallons a minute. With more than one bathroom, ask about a larger one.'); }
     const cap = ids.map(i => NEEDS.grains[i]).find(Boolean);
     if (cap && people && r.grains !== null) { r.load = Math.round(people * LIMIT.gallons * r.grains); r.days = Math.floor(cap / r.load); r.cap = cap; if (r.days < 7) { r.status = 'review'; check(`That much hardness fills a ${cap.toLocaleString('en-US')} grain tank in under a week. Ask about the extra large size.`); } }
