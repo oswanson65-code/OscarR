@@ -72,7 +72,8 @@ export function recommend(c: Call, now = new Date()): Result {
     const drink = W.has('drink') && !H.has('ro');
     if (W.has('drink') && H.has('ro')) { service = true; check('They already have reverse osmosis. Find out when the filters and membrane were last changed.'); }
     if (W.has('grit')) put('sed', 'Catches grit first in line');
-    if (soften && taste) put(c.space === 'one' ? 'combo' : drink ? 'complete' : 'dual', c.space === 'one' ? 'Chlorine and hardness in one tank, because space is tight' : drink ? 'Chlorine, hardness and drinking water together' : 'Chlorine and hardness, a tank for each');
+    // Oscar's choice, December 31, 2026: one tank for a normal home, two only for a very large one.
+    if (soften && taste) { if (baths !== null && baths > CHART.dualBaths) put('dual', 'Chlorine and hardness, a tank for each, because the home is so large'); else put('combo', 'Chlorine and hardness in one tank'); }
     else if (soften) put('soft', 'Treats the hardness');
     else if (taste) put('carbon', 'Reduces chlorine taste and smell at every tap');
     if (taste) { r.catalytic = dis !== 'Chlorine'; if (r.catalytic) check(dis ? 'Order it with catalytic carbon. This supplier uses chloramine.' : 'Order it with catalytic carbon. We don’t know which disinfectant they use, and it handles both.'); }
@@ -118,7 +119,7 @@ export function recommend(c: Call, now = new Date()): Result {
     if (xl) { r.status = 'review'; check(`Look at the XL size, ${ids.includes('combo') ? '48,000' : '64,000'} grain, for a home this size. Confirm it with American Water Warehouse.`); }
     else if (baths !== null && baths >= LIMIT.bigBaths) { r.status = 'review'; check(`${baths} bathrooms. Ask American Water Warehouse to confirm the tank size for that much flow.`); }
     if (ids.includes('sed') && baths !== null && baths > 1) { r.status = 'review'; check('The sediment filter is rated for 5 gallons a minute. With more than one bathroom, ask about a larger one.'); }
-    const cap = ids.map(i => NEEDS.grains[i]).find(Boolean);
+    const cap = xl ? (ids.includes('combo') ? 48000 : 64000) : ids.map(i => NEEDS.grains[i]).find(Boolean);
     if (cap && people && r.grains !== null) { r.load = Math.round(people * LIMIT.gallons * r.grains); r.days = Math.floor(cap / r.load); r.cap = cap; if (r.days < 7) { r.status = 'review'; check(`That much hardness fills a ${cap.toLocaleString('en-US')} grain tank in under a week. Ask about the extra large size.`); } }
   }
   if (ids.includes('ro7')) { if (!c.sinkPower) miss('Is there an outlet under the kitchen sink'); else if (c.sinkPower === 'no') { r.status = 'review'; check('The tankless RO needs an outlet under the sink. Offer the 5-stage if the tank fits, or price an outlet.'); } }
