@@ -41,10 +41,10 @@ test("a website visitor asks a question and becomes a lead", async ({ page, brow
 test("move the pipeline here, change a stage, add a deal, lose it and reopen it", async ({ page }) => {
   await signIn(page);
   await page.goto("/settings?tab=stages");
-  if (await page.getByRole("button", { name: "Move the pipeline to Steady CRM" }).count()) {
-    await page.getByRole("button", { name: "Move the pipeline to Steady CRM" }).click();
+  if (await page.getByRole("button", { name: "Move the pipeline to Steady HQ" }).count()) {
+    await page.getByRole("button", { name: "Move the pipeline to Steady HQ" }).click();
     await page.getByRole("button", { name: "Yes, move it" }).click();
-    await expect(page.getByText("The pipeline is now kept in Steady CRM")).toBeVisible();
+    await expect(page.getByText("The pipeline is now kept in Steady HQ")).toBeVisible();
   }
   const stage = `Extra ${Date.now() % 100000}`;
   await page.getByRole("button", { name: "Add a stage" }).first().click();

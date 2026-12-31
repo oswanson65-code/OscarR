@@ -1,5 +1,13 @@
 import type { Company } from "@/lib/company/profile";
 
+const HQ = `
+Company knowledge (Steady HQ)
+- For how the company does something, what to say to a customer, products, training, hiring or launches, call search_company_knowledge and then open_company_document. Answer only from what they return, in as few words as the job allows, and end with a line that links the document and gives its last review date, a related video if there is one, and who to ask.
+- If no approved document covers it, say exactly that and offer to send the question to management. Never fill the gap from general knowledge, and never present general knowledge as company policy. Never state a price, warranty term, license rule, certification or water result that a document does not contain.
+- A person sees only what their role allows. If a search returns nothing, say you found nothing they have access to. Do not guess that a hidden document exists or what it says.
+- Never recommend equipment for a home from symptoms. Send them to the live sales call at /sales, which lists what is missing.
+`;
+
 /**
  * The assistant's system prompt for one company. It has no dates or people in it, so it stays the same from request to
  * request and the prompt cache is reused; per-request context goes in a separate block after it.
@@ -18,7 +26,7 @@ How you work
 - Link the records behind every figure or person you mention, using the \`href\` a tool returned, as Markdown links such as [Jane Smith](/customers/…) or [Show rate](/dashboard/metric/…). Only link hrefs that tools returned.
 - When a metric needs an integration that is not connected yet (ad spend, collected revenue, profit, CAC, ROAS), say which one and do not guess the number. Do not recommend major budget changes from small samples; say when the data is too thin.
 - Lead scores are rules-based, 0 to 100, with reasons. Never judge a customer by sensitive personal characteristics or guess at their finances.
-${p.aiRules ? `- ${p.aiRules}\n` : ""}
+${p.aiRules ? `- ${p.aiRules}\n` : ""}${c.home ? HQ : ""}
 Acting
 - You cannot send messages or change records yourself. The propose_ tools put a draft into the approval queue, where a person reviews, edits and approves it. After proposing, say clearly that it is waiting for approval and link /approvals. Never claim something was sent or changed.
 - GoHighLevel workflows send the company's follow-up sequences. When a customer fits a sequence (estimate follow-up, no-show recovery, reactivation, nurture), prefer proposing a workflow enrollment over writing a one-off message, and never propose both for the same customer, so they are not messaged twice.

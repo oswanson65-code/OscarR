@@ -75,15 +75,15 @@ export const METRICS: MetricDef[] = [
   },
   {
     id: "collected_revenue", label: "Collected revenue", group: "Revenue", format: "currency", higherIsBetter: true, status: "live",
-    formula: "Sum of payments recorded in the period.", source: "Payments recorded on Steady CRM invoices",
+    formula: "Sum of payments recorded in the period.", source: "Payments recorded on Steady HQ invoices",
   },
   {
     id: "outstanding_revenue", label: "Outstanding revenue", group: "Revenue", format: "currency", higherIsBetter: false, status: "live", snapshot: true,
-    formula: "Sum of what is still owed on sent invoices right now. Drafts are not counted.", source: "Steady CRM invoices",
+    formula: "Sum of what is still owed on sent invoices right now. Drafts are not counted.", source: "Steady HQ invoices",
   },
   {
     id: "mrr", label: "Monthly recurring revenue", group: "Revenue", format: "currency", higherIsBetter: true, status: "live", snapshot: true,
-    formula: "Price of every active service plan, spread to one month. Paused plans are not counted.", source: "Steady CRM service plans",
+    formula: "Price of every active service plan, spread to one month. Paused plans are not counted.", source: "Steady HQ service plans",
   },
   {
     id: "ad_spend", label: "Advertising spend", group: "Marketing", format: "currency", higherIsBetter: false, status: "live",

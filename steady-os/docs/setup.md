@@ -196,9 +196,23 @@ run once a day (reconcile, a safety sweep, and a 13:05 UTC run that sends messag
 
 ## Home screens and who sees what
 
-`/` is each person's home, built from their role in `src/lib/home/`. `/next` shows one to-do at a time with everything needed to
+`/` is Steady HQ's home. `/today` is each person's customer work for the day, built from their role in `src/lib/home/`. `/next` shows one to-do at a time with everything needed to
 finish it. The menu lists the pages a role uses daily, with the rest under More pages (`HOMES` in `src/lib/home/kinds.ts`).
 
 Technicians see only the jobs they are on (assigned or crew), those customers and their own to-dos. The database enforces it
 through `my_job_ids()` and `my_customer_ids()`. A sign-in is matched to the team list by account or by the same email. A technician
 with no match sees no jobs, and the owner's home says so. Creating, changing and cancelling jobs needs `jobs.book`.
+
+## Steady HQ
+
+The company's knowledge, training, procedures, hiring, launches and founder workspace. Only the home company (Steady) has it.
+
+- Tables and rules: `supabase/migrations/20270101000002_hq.sql`. Everything people read goes through row-level security, and
+  every change goes through an `hq_*` function that checks the person first. Search, files and Ask Steady use the same rules.
+- Levels: `team` (limited by audience and location), `managers`, `founder`. Subcontractors see only what names them.
+- Starter content: `src/lib/hq/starter/`. The owner adds it once from Home. It arrives as "awaiting approval" and is then edited in
+  the app, never in code. Adding it again changes nothing.
+- Files: a private Supabase bucket called `hq`, created on the first upload. It needs the Supabase secret key that the Vercel
+  integration already provides. Supabase's free plan limits a file to 50 MB, so link long videos from YouTube, Loom or Drive.
+- Ask Steady: without an Anthropic key it searches and shows sources. With one, the assistant answers from the same documents.
+- Tests: `tests/integration/hq.test.ts` (who can read and change what) and `e2e/hq.spec.ts` (needs a freshly seeded database).

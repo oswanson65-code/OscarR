@@ -13,6 +13,10 @@ export const ROLES = [
   "technician",
   "customer_service",
   "accountant",
+  "general_manager",
+  "employee",
+  "subcontractor",
+  "trainee",
 ] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -26,6 +30,10 @@ export const ROLE_LABELS: Record<Role, string> = {
   technician: "Plumber or technician",
   customer_service: "Customer care",
   accountant: "Accountant",
+  general_manager: "General manager",
+  employee: "Employee",
+  subcontractor: "Subcontracted plumber",
+  trainee: "Trainee",
 };
 
 export const PERMISSIONS = [
@@ -58,6 +66,12 @@ export const PERMISSIONS = [
   "customers.view_all",
   "billing.view",
   "billing.edit",
+  "hq.view",
+  "hq.edit",
+  "hq.approve",
+  "hq.standards",
+  "hq.manage",
+  "hq.founder",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -69,31 +83,42 @@ const ALL_SALES: Permission[] = [
   "appointments.view", "appointments.edit", "customers.view", "customers.view_all", "customers.edit",
 ];
 
+/** Steady HQ. Editors write drafts, managers approve for their own location, and hq.standards approves for the whole company. */
+const HQ_MANAGER: Permission[] = ["hq.view", "hq.edit", "hq.approve", "hq.manage"];
+const MANAGER: Permission[] = [
+  "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
+  "ai.use", "ai.approve", "automations.manage", ...BACK_OFFICE, ...HQ_MANAGER,
+];
+
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: [
     "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
     "integrations.manage", "settings.manage", "users.manage", "audit.view", "ai.use", "ai.approve", "automations.manage", ...BACK_OFFICE,
+    ...HQ_MANAGER, "hq.standards", "hq.founder",
   ],
   executive_admin: [
     "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
     "integrations.manage", "settings.manage", "audit.view", "ai.use", "ai.approve", "automations.manage", ...BACK_OFFICE,
+    ...HQ_MANAGER, "hq.standards",
   ],
-  location_manager: [
-    "dashboard.view", "actions.view", "actions.view_team", ...ALL_SALES, "marketing.view", "finance.view",
-    "ai.use", "ai.approve", "automations.manage", ...BACK_OFFICE,
-  ],
-  marketing_manager: ["actions.view", "leads.view", "pipeline.view", "customers.view", "customers.view_all", "marketing.view", "ai.use"],
-  sales_rep: ["actions.view", ...ALL_SALES, "ai.use", "ai.approve", ...BACK_OFFICE],
+  location_manager: MANAGER,
+  general_manager: MANAGER,
+  employee: ["hq.view", "ai.use"],
+  trainee: ["hq.view", "ai.use"],
+  // Only documents that name subcontractors. No customers, jobs or company figures.
+  subcontractor: ["hq.view", "ai.use"],
+  marketing_manager: ["actions.view", "leads.view", "pipeline.view", "customers.view", "customers.view_all", "marketing.view", "ai.use", "hq.view", "hq.edit"],
+  sales_rep: ["actions.view", ...ALL_SALES, "ai.use", "ai.approve", ...BACK_OFFICE, "hq.view"],
   appointment_setter: [
     "actions.view", "leads.view", "leads.edit", "pipeline.view", "pipeline.edit", "conversations.view",
-    "conversations.reply", "appointments.view", "appointments.edit", "customers.view", "customers.view_all", "ai.use", "ai.approve", ...BOOKING,
+    "conversations.reply", "appointments.view", "appointments.edit", "customers.view", "customers.view_all", "ai.use", "ai.approve", ...BOOKING, "hq.view",
   ],
-  technician: ["actions.view", "appointments.view", "customers.view", "ai.use", "jobs.view", "jobs.edit"],
+  technician: ["actions.view", "appointments.view", "customers.view", "ai.use", "jobs.view", "jobs.edit", "hq.view"],
   customer_service: [
     "actions.view", "leads.view", "pipeline.view", "conversations.view", "conversations.reply", "appointments.view",
-    "appointments.edit", "customers.view", "customers.view_all", "customers.edit", "ai.use", "ai.approve", ...BACK_OFFICE,
+    "appointments.edit", "customers.view", "customers.view_all", "customers.edit", "ai.use", "ai.approve", ...BACK_OFFICE, "hq.view",
   ],
-  accountant: ["actions.view", "dashboard.view", "finance.view", "customers.view", "customers.view_all", "ai.use", "jobs.view", "jobs.view_all", "billing.view", "billing.edit"],
+  accountant: ["actions.view", "dashboard.view", "finance.view", "customers.view", "customers.view_all", "ai.use", "jobs.view", "jobs.view_all", "billing.view", "billing.edit", "hq.view"],
 };
 
 export function permissionsFor(roles: readonly Role[]): Set<Permission> {

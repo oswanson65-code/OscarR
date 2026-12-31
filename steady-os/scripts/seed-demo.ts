@@ -63,7 +63,7 @@ async function seedBackOffice(loc: string, now: number) {
     ];
     for (const [name, description, category, price, cost] of items) await tx`insert into price_book_items (location_id, name, description, category, price, cost, taxable) values (${loc}, ${name}, ${description}, ${category}, ${price}, ${cost}, ${category !== "installation" && category !== "service"})`;
     const line = (i: number, qty = 1): Line => ({ name: items[i][0], description: items[i][1], qty, price: items[i][3], taxable: i < 3 });
-    const at = (days: number, hour: number) => { const d = new Date(now + days * DAY); d.setUTCHours(hour + 5, 0, 0, 0); return d; };
+    const at = (days: number, hour: number) => { const d = new Date(now - 5 * 3600_000 + days * DAY); d.setUTCHours(hour + 5, 0, 0, 0); return d; };
 
     // Customers with a won deal: approved estimate, then a job that is done and billed, or coming up.
     const won = await tx<{ id: string; rep: string; name: string; won_at: Date }[]>`select c.id, o.assigned_ghl_user_id as rep, c.full_name as name, o.won_at from contacts c join opportunities o on o.contact_id = c.id
