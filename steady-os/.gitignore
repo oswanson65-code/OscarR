@@ -45,3 +45,6 @@ next-env.d.ts
 /test-results
 /playwright-report
 *.tsbuildinfo
+
+# files uploaded while developing
+/.hq-files

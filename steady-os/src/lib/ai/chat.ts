@@ -38,6 +38,10 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_stage_change: "Proposing a pipeline change",
   propose_note: "Proposing a note",
   propose_task: "Proposing a task",
+  search_company_knowledge: "Searching the library",
+  open_company_document: "Reading a document",
+  get_my_training: "Checking training",
+  report_knowledge_gap: "Sending the question to management",
 };
 
 /**

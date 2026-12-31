@@ -20,7 +20,7 @@ export function LogoMark({ className }: { className?: string }) {
 export function Wordmark({ className, size = "md" }: { className?: string; size?: "md" | "lg" }) {
   return (
     <span className={cn("relative inline-flex select-none items-baseline pr-[1.15em] font-semibold leading-none tracking-[-0.045em]", size === "lg" ? "text-[30px]" : "text-[19px]", className)}>
-      <span className="sr-only">Steady CRM</span>
+      <span className="sr-only">Steady HQ</span>
       <span aria-hidden>steady</span>
       <span aria-hidden className="ml-[0.16em] text-primary">crm</span>
       <span aria-hidden className="pointer-events-none absolute left-0 right-[1.15em] top-[49%] h-[0.09em] min-h-[2px] -translate-y-1/2 bg-[var(--wm-bg,var(--surface))]" />

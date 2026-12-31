@@ -6,7 +6,7 @@ import type { TaskGroup } from "@/lib/actions/scoring";
 export const HOMES = {
   lead: { label: "Running the company", roles: ["owner", "executive_admin"], queue: null,
     nav: ["/schedule", "/conversations", "/customers", "/pipeline", "/estimates", "/invoices", "/dashboard"] },
-  ops: { label: "Operations", roles: ["location_manager"], queue: null, nav: ["/schedule", "/conversations", "/customers", "/actions", "/invoices"] },
+  ops: { label: "Operations", roles: ["location_manager", "general_manager"], queue: null, nav: ["/schedule", "/conversations", "/customers", "/actions", "/invoices"] },
   tech: { label: "My jobs", roles: ["technician"], queue: null, nav: ["/schedule", "/customers"] },
   sales: { label: "Sales", roles: ["sales_rep", "appointment_setter"], queue: ["calls", "replies", "appointments", "follow_ups"],
     nav: ["/conversations", "/schedule", "/pipeline", "/customers", "/leads", "/estimates"] },

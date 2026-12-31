@@ -63,7 +63,7 @@ export default async function NextUp({ searchParams }: { searchParams: Promise<R
   });
 
   const head = (text: string) => (
-    <div className="mb-4 flex items-center justify-between gap-3"><h1 className="text-[15px] font-semibold">{text}</h1><Button asChild variant="ghost" size="sm"><Link href="/"><X /> Stop for now</Link></Button></div>
+    <div className="mb-4 flex items-center justify-between gap-3"><h1 className="text-[15px] font-semibold">{text}</h1><Button asChild variant="ghost" size="sm"><Link href="/today"><X /> Stop for now</Link></Button></div>
   );
   if ("reached" in d && d.reached) {
     const c = d.reached, name = displayName(c);
@@ -77,7 +77,7 @@ export default async function NextUp({ searchParams }: { searchParams: Promise<R
   if (!("task" in d) || !d.task) return (
     <div className="mx-auto max-w-2xl">{head("Next up")}
       <EmptyState title={d.skipped ? "That's the end of your list" : "You're all caught up"} body={d.skipped ? `You skipped ${d.skipped}. They are still waiting.` : "New calls, messages and follow-ups show up here as they come in."}
-        action={<div className="flex gap-2">{!!d.skipped && <Button asChild><Link href={url({})}>Go back to the skipped ones</Link></Button>}<Button asChild variant="secondary"><Link href="/">Go home</Link></Button></div>} /></div>
+        action={<div className="flex gap-2">{!!d.skipped && <Button asChild><Link href={url({})}>Go back to the skipped ones</Link></Button>}<Button asChild variant="secondary"><Link href="/today">Go back</Link></Button></div>} /></div>
   );
 
   const { task: t, c, messages, notes, deal, visit, left } = d;

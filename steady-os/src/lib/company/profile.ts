@@ -91,7 +91,7 @@ export function toCompany(o: CompanyRow): Company {
   return {
     id: o.id, name, template, home: o.is_home, profile: resolveProfile(template, o.profile),
     features: Object.fromEntries(FEATURE_IDS.map((k) => [k, f[k] !== false])) as Record<FeatureId, boolean>,
-    product: o.is_home ? "Steady CRM" : `${name} CRM`, ai: o.is_home ? "Steady AI" : "AI assistant",
+    product: o.is_home ? "Steady HQ" : `${name} CRM`, ai: o.is_home ? "Steady AI" : "AI assistant",
   };
 }
 
@@ -127,8 +127,8 @@ export function say(text: string, c: Company): string {
     return article ? withArticle(it) : first === "W" ? upper(it) : it;
   });
   if (c.template !== "water_treatment") t = t.replace(/Filters and salt/g, "Supplies").replace(/ \(softener, RO or whole-home\)/g, "").replace(/monthly water education/g, "monthly tips").replace(/water-safety/g, "safety");
-  if (!c.home) t = t.replace(/(?<=\S )Steady Water Co\.(?=$| [A-Z])/g, () => endWith(c.name)).replace(/Steady Water Co\.?/g, () => c.name).replace(/Steady (CRM|OS)/g, () => c.product).replace(/Steady AI/g, () => c.ai).replace(/Steady stage/g, "Counts as");
-  return t;
+  if (!c.home) t = t.replace(/(?<=\S )Steady Water Co\.(?=$| [A-Z])/g, () => endWith(c.name)).replace(/Steady Water Co\.?/g, () => c.name).replace(/Steady (CRM|OS|HQ)/g, () => c.product).replace(/Steady AI/g, () => c.ai).replace(/Steady stage/g, "Counts as");
+  return c.home ? t.replace(/Steady CRM/g, c.product) : t;
 }
 /** The same for a whole object, such as a list of definitions. */
 export function sayAll<T>(v: T, c: Company): T {
